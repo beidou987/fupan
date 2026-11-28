@@ -66,10 +66,18 @@ jobs:
           git add app/data.js app/data.json data/raw
           if git diff --staged --quiet; then
             echo "数据无变化，跳过提交"
-          else
-            git commit -m "data: 更新至 $(python -c "import json;print(json.load(open('app/data.json',encoding='utf-8'))['dataDate'])")"
-            git push || (git pull --rebase --quiet && git push)
+            exit 0
           fi
+          git commit -m "data: 更新至 $(python -c "import json;print(json.load(open('app/data.json',encoding='utf-8'))['dataDate'])")"
+          # 短时间内被触发多次时，后一次会与先一次的提交撞车：
+          # rebase 时以本地（本次刚生成）的数据为准（-X ours），避免冲突直接失败。
+          for i in 1 2 3; do
+            if git push; then echo "推送成功（第 $i 次尝试）"; exit 0; fi
+            echo "推送被拒，拉取远端后重试（第 $i 次尝试）"
+            git pull --rebase --quiet -X ours || (git rebase --abort || true)
+            sleep 5
+          done
+          echo "三次推送均失败"; exit 1
 
       - name: 发布站点到 gh-pages
         env:
