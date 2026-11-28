@@ -1827,6 +1827,7 @@
       { key: 'share', icon: 'i-share', title: 'App分享', chev: true },
       { key: 'hide', icon: 'i-eye', title: '直播/短视频创作模式', sub: '隐藏个股名称/代码', state: hide ? '已隐藏' : '不隐藏', on: hide },
       { key: 'faq', icon: 'i-info', title: '常见问题', chev: true },
+      { key: 'disclaimer', icon: 'i-note', title: '使用声明', chev: true },
       { key: 'about', icon: 'i-shield', title: '关于我们', chev: true }
     ];
 
@@ -1907,6 +1908,13 @@
       '<p class="sheet-copy" style="margin-top:10px">当前版本为可安装的 PWA：每个交易日收盘后由服务端定时抓取东方财富指数日线、涨停池、概念板块日线与龙虎榜并写入站点；不采集账号与持仓，不执行交易。</p>' +
       '<p class="sheet-copy" style="margin-top:10px;color:var(--dim);font-size:12px">设计参考公开截图的版式与信息密度，未复制其品牌标识、文案或资产。</p>' +
       '<div class="sheet-actions"><button class="btn ghost" type="button" data-close-sheet>关闭</button></div>');
+  }
+
+  function openDisclaimer() {
+    UI.openSheet('使用声明',
+      '<p class="sheet-copy">本内容由人工智能基于公开信息及相关数据生成，仅供研究与交流，不构成任何投资建议、收益承诺或交易依据。</p>' +
+      '<p class="sheet-copy" style="margin-top:10px">市场有风险，投资需谨慎。数据可能存在延迟、遗漏或误差，请独立判断并根据自身风险承受能力审慎决策。</p>' +
+      '<div class="sheet-actions"><button class="btn ghost" type="button" data-close-sheet>我知道了</button></div>');
   }
 
   function openFavorites() {
@@ -1992,6 +2000,7 @@
       else if (key === 'invite') openInvite();
       else if (key === 'share') openShare();
       else if (key === 'faq') openFaq();
+      else if (key === 'disclaimer') openDisclaimer();
       else if (key === 'about') openAbout();
       else if (key === 'hide') {
         const next = !store.get('hideStock');
