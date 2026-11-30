@@ -347,6 +347,26 @@
   .mf-val .chip{height:16px;padding:0 5px;font-size:9px;margin-left:3px;vertical-align:0}
   .mf-foot{margin:0 14px 14px;font-size:10.5px;color:var(--dim);line-height:1.6}
   .mf-note{margin:0 2px 8px;font-size:11px;color:var(--dim);line-height:1.6}
+  /* 大数据榜单（概念维度 Top10） */
+  .bd-strip{display:flex;gap:10px;overflow-x:auto;padding:4px 2px 12px;scrollbar-width:none;scroll-snap-type:x mandatory}
+  .bd-strip::-webkit-scrollbar{display:none}
+  .bd-card{flex:0 0 78%;max-width:78%;scroll-snap-align:start;background:linear-gradient(180deg,rgba(20,28,50,.92),rgba(12,18,34,.92));border:1px solid var(--line-strong);border-radius:14px;padding:12px 12px 10px}
+  .bd-head{display:flex;align-items:center;gap:6px}
+  .bd-head h3{margin:0;font-size:15px;font-weight:700;letter-spacing:.3px;color:#eaf0ff}
+  .bd-q{width:17px;height:17px;border-radius:50%;border:1px solid var(--line-strong);color:#9fb0d0;font-size:11px;line-height:15px;text-align:center;padding:0;flex:none}
+  .bd-cap{display:block;font-size:10.5px;color:var(--dim);letter-spacing:.4px;margin:2px 0 8px}
+  .bd-list{list-style:none;margin:0;padding:0}
+  .bd-row{display:flex;align-items:center;gap:7px;padding:5px 0}
+  .bd-rank{width:18px;height:18px;border-radius:50%;flex:none;font-size:10.5px;line-height:18px;text-align:center;color:#c9d5ee;background:rgba(255,255,255,.06)}
+  .bd-rank.top1{background:#f2cf5b;color:#3a2c00;font-weight:700}
+  .bd-rank.top2{background:#c9d3e3;color:#26303f;font-weight:700}
+  .bd-rank.top3{background:#dfa26a;color:#3b2210;font-weight:700}
+  .bd-name{flex:0 0 86px;font-size:11.5px;color:#e6ecf8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .bd-track{flex:1 1 auto;height:9px;border-radius:5px;background:rgba(255,255,255,.07);overflow:hidden}
+  .bd-bar{display:block;height:100%;width:var(--w,0%);border-radius:5px;background:linear-gradient(90deg,#ff4d4f,#ff7a45)}
+  .bd-val{flex:none;font-size:11.5px;font-weight:700;color:#ffd9c9;font-variant-numeric:tabular-nums;text-align:right}
+  .bd-empty{padding:12px 2px 16px;font-size:11.5px;color:var(--dim);line-height:1.6}
+  .bd-empty b{display:block;color:#ffb37a;font-size:12.5px;margin-bottom:4px}
   .mf-empty{margin:6px 0 14px}
 
   /* 连板梯队 */
@@ -716,6 +736,7 @@
             <span>下一日</span><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg>
           </button>
         </div>
+        <div class="bd-strip" id="bdStrip" aria-label="概念榜单"></div>
         <div class="mf-tabs" role="tablist" aria-label="资金指标">
           <button class="mf-tab" type="button" role="tab" data-mf-metric="net" aria-selected="true"><b>净买入</b><span>龙虎榜 TOP · 10</span></button>
           <button class="mf-tab" type="button" role="tab" data-mf-metric="buy" aria-selected="false"><b>买入额</b><span>龙虎榜 TOP · 10</span></button>
@@ -1590,6 +1611,50 @@
 
   function fmt(value) { return value.toFixed(2); }
 
+  /* 概念维度榜单（大数据页横滑卡片）：样本为当日该概念的涨停股 */
+  const BD = window.REAL_DATA.bigdata || { dates: [], metrics: [], byDate: {} };
+
+  function bdFmt(value, unit) {
+    if (unit === '%') return (value > 0 ? '+' : '') + value.toFixed(2) + '%';
+    if (unit === '亿元') return value.toFixed(2) + ' 亿';
+    return value.toFixed(2) + ' 万';
+  }
+
+  function renderBigdata(date) {
+    const strip = document.getElementById('bdStrip');
+    if (!strip) return;
+    const day = (BD.byDate || {})[date] || null;
+    strip.innerHTML = (BD.metrics || []).map(function (m) {
+      const head = '<div class="bd-head"><h3>' + esc(m.title) + '</h3>' +
+        '<button class="bd-q" type="button" data-bd-q="' + m.key + '" aria-label="' + esc(m.title) + '口径说明">?</button></div>' +
+        '<span class="bd-cap">排名 TOP · 10</span>';
+      if (!m.available) {
+        return '<section class="bd-card">' + head +
+          '<div class="bd-empty"><b>数据源暂不可达</b>该榜单依赖实时资金流接口，当前环境全部不可达，'
+          + '故不提供数值，避免估算代替真值。点「?」看已试数据源。</div></section>';
+      }
+      const rows = (day && day[m.key]) || [];
+      if (!rows.length) {
+        const why = m.key === 'hot'
+          ? '热度榜只有当日快照，历史交易日本站未采集。'
+          : '该日板块明细缺失，等待下次运行补全。';
+        return '<section class="bd-card">' + head +
+          '<div class="bd-empty"><b>该日暂无数据</b>' + why + '</div></section>';
+      }
+      const max = Math.max.apply(null, rows.map(function (r) { return Math.abs(r.value); }).concat([0.01]));
+      const list = rows.map(function (r, i) {
+        const w = Math.max(6, Math.round(Math.abs(r.value) / max * 100));
+        const cls = i === 0 ? ' top1' : (i === 1 ? ' top2' : (i === 2 ? ' top3' : ''));
+        return '<li class="bd-row">' +
+          '<span class="bd-rank' + cls + '">' + (i + 1) + '</span>' +
+          '<span class="bd-name" title="' + esc(r.sub || '') + '">' + esc(r.name) + '</span>' +
+          '<span class="bd-track"><span class="bd-bar" style="--w:' + w + '%"></span></span>' +
+          '<span class="bd-val">' + bdFmt(r.value, m.unit) + '</span></li>';
+      }).join('');
+      return '<section class="bd-card">' + head + '<ol class="bd-list">' + list + '</ol></section>';
+    }).join('');
+  }
+
   function renderMf() {
     const idx = store.get('mfIndex');
     const metric = store.get('mfMetric') || 'net';
@@ -1597,6 +1662,7 @@
     const day = MF[date];
     const dateEl = document.getElementById('mfDate');
     if (dateEl) dateEl.textContent = date;
+    renderBigdata(date);
 
     document.querySelectorAll('[data-mf-metric]').forEach(function (tab) {
       tab.setAttribute('aria-selected', String(tab.dataset.mfMetric === metric));
@@ -1861,6 +1927,17 @@
 
   /* ---------------- 事件 ---------------- */
   document.addEventListener('click', function (event) {
+    const bdQ = event.target.closest('[data-bd-q]');
+    if (bdQ) {
+      const metric = (BD.metrics || []).filter(function (m) { return m.key === bdQ.dataset.bdQ; })[0];
+      if (metric) {
+        UI.openSheet(metric.title + ' · 口径说明',
+          '<p class="sheet-copy">' + esc(metric.desc) + '</p>' +
+          '<div class="sheet-actions"><button class="btn ghost" type="button" data-close-sheet>知道了</button></div>');
+      }
+      return;
+    }
+
     const metricTab = event.target.closest('[data-mf-metric]');
     if (metricTab) { store.set({ mfMetric: metricTab.dataset.mfMetric }); renderMf(); return; }
 
