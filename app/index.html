@@ -2126,6 +2126,29 @@
   /* 每日更新后提示用户切换 */
   window.__dataVersion = D.dataDate || d2;
 
+  /* 启动自检：线上数据比本地新时静默拉取并重载一次（30 分钟内不重复检查，避免频繁请求） */
+  (function autoSync() {
+    if (!window.fetch || location.protocol === 'file:') return;
+    var KEY = 'fupan.datacheck';
+    var last = 0;
+    try { last = parseInt(localStorage.getItem(KEY) || '0', 10) || 0; } catch (e) {}
+    if (Date.now() - last < 30 * 60 * 1000) return;
+    try { localStorage.setItem(KEY, String(Date.now())); } catch (e) {}
+    fetch('data.js?_=' + Date.now(), { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.text() : null; })
+      .then(function (text) {
+        if (!text) return;
+        var m = /"generatedAt"\s*:\s*"([^"]+)"/.exec(text);
+        if (!m || !D.generatedAt || m[1] === D.generatedAt) return;
+        var guard = 0;
+        try { guard = parseInt(sessionStorage.getItem('fupan.autoreload') || '0', 10) || 0; } catch (e) {}
+        if (guard) return;
+        try { sessionStorage.setItem('fupan.autoreload', '1'); } catch (e) {}
+        location.replace(location.pathname + '?v=' + Date.now());
+      })
+      .catch(function () {});
+  })();
+
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     navigator.serviceWorker.register('sw.js').then(function (reg) {
       reg.addEventListener('updatefound', function () {
