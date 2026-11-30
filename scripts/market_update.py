@@ -690,7 +690,11 @@ def build(dates, raw):
                 info = (day_index.get(dd) or {}).get(code)
                 if info:
                     lbc = int(info.get("lbc") or 1)
-                    cells[dd] = {"t": "首板" if lbc < 2 else "%d连板" % lbc, "k": "state"}
+                    # 同花顺的 high 常是「13天8板」这类非连续口径，直接按 lbc 输出会误标成「8连板」
+                    label = (info.get("label") or "").strip()
+                    if not label:
+                        label = "首板" if lbc < 2 else "%d连板" % lbc
+                    cells[dd] = {"t": label, "k": "state"}
                 elif i and (day_index.get(ladder_dates[i - 1]) or {}).get(code):
                     cells[dd] = {"t": "断板", "k": "broken"}
             row["cells"] = cells
@@ -743,6 +747,41 @@ def build(dates, raw):
             })
             rank += 1
 
+    # 消息归档：按每条消息自身的日期累积，供前端按日期分组回看；保留最近 30 天、每天最多 12 条
+    news_archive = {}
+    prev_briefs = []
+    try:
+        old_path = os.path.join(APP, "data.json")
+        if os.path.exists(old_path):
+            with open(old_path, encoding="utf-8") as fh:
+                prev = json.load(fh)
+            loaded = prev.get("newsArchive") or {}
+            if isinstance(loaded, dict):
+                news_archive = {k: v for k, v in loaded.items() if isinstance(v, list)}
+            if isinstance(prev.get("briefs"), list):
+                prev_briefs = prev["briefs"]
+    except Exception as exc:  # noqa: BLE001
+        print("    历史消息归档读取失败：%s" % exc)
+
+    def _news_key(text):
+        return "".join(ch for ch in (text or "") if ch.isalnum())[:16]
+
+    # 上一版 briefs 也并入归档，否则每次重跑只剩当前一批，历史会被冲掉
+    for b in list(prev_briefs) + list(briefs):
+        day = (b.get("time") or "")[:10] or d2
+        bucket = [x for x in news_archive.get(day, []) if _news_key(x.get("title")) != _news_key(b.get("title"))]
+        bucket.append(b)
+        # 桶内先按时间倒序，再按重要度稳定排序：热/政策/深度在前，其次是较新的
+        bucket.sort(key=lambda x: (x.get("time") or ""), reverse=True)
+        bucket.sort(key=lambda x: (-int(bool(x.get("hot"))), -int(bool(x.get("policy") or x.get("deep")))))
+        news_archive[day] = bucket[:12]
+    # 同一天内重排 id/rank，避免不同批次合并后出现重复 id
+    for day in list(news_archive.keys()):
+        items = news_archive[day][:12]
+        news_archive[day] = [dict(x, id="b%d" % (i + 1), rank=i + 1) for i, x in enumerate(items)]
+    news_archive = {k: news_archive[k] for k in sorted(news_archive.keys())[-30:]}
+    print("    消息归档：%d 个日期 / %d 条" % (len(news_archive), sum(len(v) for v in news_archive.values())))
+
     now = datetime.now(CST)
     return {
         "generatedAt": now.strftime("%Y-%m-%dT%H:%M:%S+08:00"),
@@ -753,6 +792,7 @@ def build(dates, raw):
         "sectorRows": sector_rows,
         "stocks": stocks_detail,
         "briefs": briefs,
+        "newsArchive": news_archive,
         "billboard": bills,
         "ladder": {"dates": ladder_dates, "maxLbc": max_lbc, "groups": groups},
         "sources": [

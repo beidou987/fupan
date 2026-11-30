@@ -78,14 +78,57 @@ def hms(value):
     return "%s:%s:%s" % (s[0:2], s[2:4], s[4:6])
 
 
-def calendar(days=90):
-    """用腾讯指数日线取交易日序列（升序）。"""
+def tg_calendar(days=90):
     d = requests.get("https://web.ifzq.gtimg.cn/appstock/app/fqkline/get",
                      params={"param": "sh000001,day,,,%d,qfq" % days},
-                     headers={"User-Agent": "Mozilla/5.0"}, timeout=30).json()
+                     headers={"User-Agent": CST_UA}, timeout=30).json()
     node = ((d.get("data") or {}).get("sh000001") or {})
     rows = node.get("qfqday") or node.get("day") or []
     return sorted(r[0] for r in rows)
+
+
+def em_calendar(days=90):
+    d = requests.get("https://push2his.eastmoney.com/api/qt/stock/kline/get", params={
+        "secid": "1.000001", "klt": "101", "fqt": "1",
+        "fields1": "f1,f2,f3,f4,f5,f6", "fields2": "f51,f53",
+        "beg": "0", "end": "20500101", "lmt": str(days),
+    }, headers={"User-Agent": CST_UA}, timeout=30).json()
+    rows = ((d.get("data") or {}).get("klines") or [])
+    return sorted(r.split(",")[0] for r in rows if r)
+
+
+def local_dates():
+    """两个行情源都不可用时，用本地已确认的交易日兜底（宁可少几天，不要整趟失败）。"""
+    out = set()
+    for path, key in ((os.path.join(RAW, "history.json"), "dates"),
+                      (os.path.join(ROOT, "app", "data.json"), "dates")):
+        try:
+            with open(path, encoding="utf-8") as fh:
+                out.update(x for x in (json.load(fh).get(key) or []) if x)
+        except Exception:  # noqa: BLE001
+            continue
+    try:
+        with open(os.path.join(RAW, "index-klines.json"), encoding="utf-8") as fh:
+            for series in json.load(fh).values():
+                out.update((series or {}).keys())
+    except Exception:  # noqa: BLE001
+        pass
+    return sorted(x for x in out if re.match(r"^\d{4}-\d{2}-\d{2}$", x))
+
+
+def calendar(days=90):
+    """交易日序列：腾讯 → 东财 → 本地兜底。任一源 501/断连都不该让整趟历史更新失败。"""
+    for name, fn in (("腾讯", tg_calendar), ("东财", em_calendar)):
+        try:
+            got = fn(days)
+            if len(got) >= 10:
+                return got
+            print("  %s交易日只回 %d 天，换下一个源" % (name, len(got)))
+        except Exception as exc:  # noqa: BLE001
+            print("  %s交易日不可用：%s" % (name, str(exc)[:90]))
+    got = local_dates()
+    print("  交易日改用本地已确认序列 %d 天" % len(got))
+    return got
 
 
 def pool(date):
@@ -144,11 +187,30 @@ def blocks(date):
     return out
 
 
-def main():
-    cal = calendar()
-    dates = cal[-WANT:]
-    print("交易日 %s ~ %s 共 %d 天" % (dates[0], dates[-1], len(dates)))
-    pools, blks = {}, {}
+def main(argv):
+    only, merge = None, False
+    for i, arg in enumerate(argv):
+        if arg == "--dates" and i + 1 < len(argv):
+            only = [x.strip() for x in argv[i + 1].split(",") if x.strip()]
+        elif arg == "--merge":
+            merge = True
+    prev = {}
+    if merge:
+        try:
+            with open(OUT, encoding="utf-8") as fh:
+                prev = json.load(fh)
+        except Exception as exc:  # noqa: BLE001
+            print("  读取旧历史失败（按全量重建处理）：%s" % exc)
+
+    if only:
+        dates = sorted(only)
+        print("按指定日期补抓 %d 天：%s" % (len(dates), ", ".join(dates)))
+    else:
+        dates = calendar()[-WANT:]
+        print("交易日 %s ~ %s 共 %d 天" % (dates[0], dates[-1], len(dates)))
+
+    pools = dict(prev.get("pools") or {})
+    blks = dict(prev.get("blocks") or {})
     for i, d in enumerate(dates, 1):
         for attempt in (1, 2, 3):
             try:
@@ -173,17 +235,25 @@ def main():
         print("  %2d/%d %s 涨停 %3d 家 · 板块 %2d 个" %
               (i, len(dates), d, pools[d]["total"], len(blks[d])))
 
+    if merge:
+        keep = sorted(set(prev.get("dates") or []) | set(pools))[-WANT:]
+    else:
+        keep = dates
+    pools = {k: pools[k] for k in keep if k in pools}
+    blks = {k: blks.get(k, []) for k in keep}
+
     payload = {"generatedAt": time.strftime("%Y-%m-%dT%H:%M:%S+08:00", time.localtime()),
-               "dates": dates, "pools": pools, "blocks": blks}
+               "dates": keep, "pools": pools, "blocks": blks}
     os.makedirs(RAW, exist_ok=True)
     tmp = OUT + ".tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(payload, fh, ensure_ascii=False, separators=(",", ":"))
     os.replace(tmp, OUT)
-    empty = [d for d in dates if not pools[d]["list"]]
-    print("写入 %s（%.1f KB），无数据日：%s" % (OUT, os.path.getsize(OUT) / 1024, empty or "无"))
+    empty = [d for d in keep if not (pools.get(d) or {}).get("list")]
+    print("写入 %s（%.1f KB），覆盖 %s ~ %s 共 %d 天，无数据日：%s" %
+          (OUT, os.path.getsize(OUT) / 1024, keep[0], keep[-1], len(keep), empty or "无"))
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))
