@@ -469,6 +469,14 @@
   .news-meta .src.paper{color:#7ed4c3;border-color:rgba(126,212,195,.55);background:rgba(126,212,195,.10)}
   .scope-row{display:flex;align-items:center;gap:8px;margin:0 0 8px;overflow-x:auto;scrollbar-width:none}
   .scope-row::-webkit-scrollbar{display:none}
+  .day-row{display:flex;align-items:center;gap:6px;margin:0 0 10px;overflow-x:auto;scrollbar-width:none}
+  .day-row::-webkit-scrollbar{display:none}
+  .day-chip{flex:0 0 auto;padding:4px 10px;border-radius:999px;border:1px solid var(--line-strong);background:rgba(255,255,255,.03);color:#aab6cc;font-size:11.5px;line-height:1.5;cursor:pointer;font-family:inherit}
+  .day-chip[aria-pressed="true"]{background:rgba(124,92,255,.22);border-color:rgba(150,120,255,.75);color:#e8ecf8}
+  .news-day{margin:0 0 16px}
+  .news-day-head{display:flex;align-items:baseline;gap:8px;margin:0 0 8px;padding:0 2px;border-bottom:1px solid var(--line);padding-bottom:6px}
+  .news-day-head b{font-size:13px;letter-spacing:.02em;color:#e8ecf8}
+  .news-day-head span{font-size:11px;color:var(--dim)}
   .news-item[data-deep="1"]{box-shadow:inset 2px 0 0 rgba(247,212,136,.85)}
   .news-meta .src{padding:1px 6px;border-radius:4px;border:1px solid var(--line-strong);color:#aab6cc;background:rgba(255,255,255,.03)}
   a.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;text-decoration:none}
@@ -675,6 +683,7 @@
             <button type="button" data-news-scope="policy" aria-pressed="false">国家政策</button>
           </div>
         </div>
+        <div class="day-row" id="newsDays" role="group" aria-label="按日期查看"></div>
         <div class="news-list" id="newsList"></div>
         <p class="feed-foot" id="feedFoot"><strong>数据来源：</strong>消息面取自财联社电报、中国政府网与发改委要闻，深度文章取自陆家嘴金融网（中国金融信息中心）；行情取东方财富、同花顺、腾讯证券公开接口。不构成投资建议。</p>
       </div>
@@ -836,6 +845,7 @@
     hideStock: false,
     newsQuery: '',
     newsScope: 'all',
+    newsDay: 'all',
     sectorQuery: '',
     dataDate: '',
     ladderDate: '',
@@ -981,6 +991,7 @@
   store.set({
     newsQuery: '',
     newsScope: 'all',
+    newsDay: 'all',
     sectorQuery: '',
     sectorHighlight: SD1,
     refreshStamp: DATA.refreshStamp,
@@ -1036,50 +1047,121 @@
     });
   }
 
+  /* 归档：优先用 newsArchive（跨日累积），缺失时退化为当日 briefs */
+  const ARCHIVE = (function () {
+    const src = window.REAL_DATA.newsArchive || {};
+    const days = Object.keys(src).filter(function (k) {
+      return /^\d{4}-\d{2}-\d{2}$/.test(k) && src[k] && src[k].length;
+    }).sort().reverse();
+    if (!days.length) return [{ day: NEWS_DATE, items: NEWS }];
+    return days.map(function (d) { return { day: d, items: src[d].slice() }; });
+  })();
+  const ALL_NEWS = ARCHIVE.reduce(function (acc, g) {
+    g.items.forEach(function (n) {
+      acc.push(Object.assign({}, n, { _day: g.day, _id: g.day + ':' + n.id }));
+    });
+    return acc;
+  }, []);
+  const WEEK_CN = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+
+  function dayLabel(day) {
+    const p = String(day).split('-');
+    if (p.length < 3) return String(day);
+    const dt = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+    return p[1] + '-' + p[2] + ' ' + (WEEK_CN[dt.getDay()] || '');
+  }
+
+  function scopeMatch(n, scope) {
+    if (scope === 'deep') return !!n.deep;
+    if (scope === 'feed') return !n.deep;
+    if (scope === 'policy') return !!n.policy;
+    if (scope === 'paper') return !!n.paper;
+    return true;
+  }
+
+  function matchQuery(n, q) {
+    if (!q) return true;
+    const hay = [n.title, n.summary].concat((n.tags || []).map(function (t) { return t[0]; })).join(' ').toLowerCase();
+    return hay.indexOf(q) !== -1;
+  }
+
+  function filteredGroups() {
+    const scope = store.get('newsScope') || 'all';
+    const day = store.get('newsDay') || 'all';
+    const q = (store.get('newsQuery') || '').trim().toLowerCase();
+    const out = [];
+    ARCHIVE.forEach(function (g) {
+      if (day !== 'all' && g.day !== day) return;
+      const items = g.items.filter(function (n) { return scopeMatch(n, scope) && matchQuery(n, q); })
+        .map(function (n) { return Object.assign({}, n, { _day: g.day, _id: g.day + ':' + n.id }); });
+      if (items.length) out.push({ day: g.day, items: items });
+    });
+    return out;
+  }
+
+  function renderDays(groups) {
+    const bar = document.getElementById('newsDays');
+    if (!bar) return;
+    const cur = store.get('newsDay') || 'all';
+    const total = groups.reduce(function (n, g) { return n + g.items.length; }, 0);
+    const chips = ['<button type="button" class="day-chip" data-news-day="all" aria-pressed="' + (cur === 'all') + '">全部 ' + total + '</button>'];
+    groups.forEach(function (g) {
+      chips.push('<button type="button" class="day-chip" data-news-day="' + g.day + '" aria-pressed="' + (cur === g.day) + '">' + dayLabel(g.day) + ' · ' + g.items.length + '</button>');
+    });
+    bar.innerHTML = chips.join('');
+  }
+
+  function newsCard(item) {
+    const rank = item.rank <= 3
+      ? '<span class="rank r' + item.rank + '">' + item.rank + '</span>'
+      : '<span class="ordinal">' + item.rank + '</span>';
+    const tags = (item.tags || []).map(function (tag) {
+      return '<span class="chip ' + (tag[1] === 'hot' ? 'hot' : 'concept') + '">' + esc(tag[0]) + '</span>';
+    }).join('');
+    return '<article class="news-item" data-tone="' + item.tone + '"' + (item.deep ? ' data-deep="1"' : '') + ' data-news-id="' + item._id + '" data-news-day="' + item._day + '" tabindex="0" role="button" aria-label="第' + item.rank + '条：' + esc(item.title) + '">' +
+      '<div class="news-rank">' + rank + '</div>' +
+      '<div><h3 class="news-title">' + esc(item.title) + (item.hot ? flameIcon() : '') + '</h3>' +
+      '<div class="news-tags">' + tags + '</div>' +
+      '<div class="news-meta">' + (item.source ? '<span class="src">' + esc(item.source) + '</span>' : '') +
+      (item.deep ? '<span class="src deep">' + esc(item.col || '深度') + '</span>' : '') +
+      (item.policy && !item.deep ? '<span class="src policy">政策</span>' : '') +
+      (item.paper && !item.deep ? '<span class="src paper">' + esc(item.source || '证券报') + '</span>' : '') +
+      '<span>' + esc(item.time || '') + '</span></div></div>' +
+      '</article>';
+  }
+
   function renderNews() {
     const list = document.getElementById('newsList');
     if (!list) return;
-    const items = filteredNews();
+    const groups = filteredGroups();
+    renderDays(groups);
+    const total = groups.reduce(function (n, g) { return n + g.items.length; }, 0);
     const count = document.getElementById('newsCount');
     if (count) {
-      const q = store.get('newsQuery').trim();
-      const scope = store.get('newsScope') || 'all';
-      const deepAll = NEWS.filter(function (n) { return !!n.deep; }).length;
+      const q = (store.get('newsQuery') || '').trim();
       count.textContent = q
-        ? items.length + ' 条 · 搜索“' + q + '”'
-        : items.length + ' 条 · ' + (scope === 'deep' ? '陆家嘴深度'
-          : (scope === 'policy' ? '国家政策'
-            : (scope === 'paper' ? '证券报' : '深度 ' + deepAll + ' 篇')));
+        ? total + ' 条 · 搜索“' + q + '”'
+        : total + ' 条 · ' + groups.length + ' 个交易日';
     }
-    if (!items.length) {
+    if (!total) {
       list.innerHTML = '<div class="empty" style="border:0;background:none"><strong>没有匹配的消息</strong><span>换个题材、概念或个股关键词试试，例如“芯片”“AI”“储能”。</span></div>';
       return;
     }
-    list.innerHTML = items.map(function (item) {
-      const rank = item.rank <= 3
-        ? '<span class="rank r' + item.rank + '">' + item.rank + '</span>'
-        : '<span class="ordinal">' + item.rank + '</span>';
-      const tags = item.tags.map(function (tag) {
-        return '<span class="chip ' + (tag[1] === 'hot' ? 'hot' : 'concept') + '">' + esc(tag[0]) + '</span>';
-      }).join('');
-      return '<article class="news-item" data-tone="' + item.tone + '"' + (item.deep ? ' data-deep="1"' : '') + ' data-news-id="' + item.id + '" tabindex="0" role="button" aria-label="第' + item.rank + '条：' + esc(item.title) + '">' +
-        '<div class="news-rank">' + rank + '</div>' +
-        '<div><h3 class="news-title">' + esc(item.title) + (item.hot ? flameIcon() : '') + '</h3>' +
-        '<div class="news-tags">' + tags + '</div>' +
-        '<div class="news-meta">' + (item.source ? '<span class="src">' + esc(item.source) + '</span>' : '') +
-        (item.deep ? '<span class="src deep">' + esc(item.col || '深度') + '</span>' : '') +
-        (item.policy && !item.deep ? '<span class="src policy">政策</span>' : '') +
-        (item.paper && !item.deep ? '<span class="src paper">' + esc(item.source || '证券报') + '</span>' : '') +
-        '<span>' + esc(item.time || '') + '</span></div></div>' +
-        '</article>';
+    list.innerHTML = groups.map(function (g) {
+      return '<section class="news-day">' +
+        '<div class="news-day-head"><b>' + dayLabel(g.day) + '</b><span>' + g.items.length + ' 条</span></div>' +
+        g.items.map(newsCard).join('') +
+        '</section>';
     }).join('');
   }
 
   function openNews(id) {
-    const item = NEWS.filter(function (n) { return n.id === id; })[0];
+    const item = ALL_NEWS.filter(function (n) { return n._id === id; })[0] ||
+      NEWS.filter(function (n) { return n.id === id; })[0];
     if (!item) return;
+    const favKey = item._id || item.id;
     const favs = store.get('favorites');
-    const isFav = favs.has(id);
+    const isFav = favs.has(favKey);
     const tags = item.tags.map(function (tag) {
       return '<span class="chip ' + (tag[1] === 'hot' ? 'hot' : 'concept') + '">' + esc(tag[0]) + '</span>';
     }).join('');
@@ -1095,7 +1177,7 @@
       (item.url
         ? '<div class="sheet-actions"><a class="btn primary" href="' + esc(item.url) + '" target="_blank" rel="noopener">阅读原文</a>'
         : '<div class="sheet-actions">') +
-      '<button class="btn ' + (isFav ? 'ghost' : 'primary') + '" type="button" data-fav-news="' + item.id + '">' +
+      '<button class="btn ' + (isFav ? 'ghost' : 'primary') + '" type="button" data-fav-news="' + favKey + '">' +
       '<svg class="icon" aria-hidden="true"><use href="#i-star"/></svg><span>' + (isFav ? '已收藏，点击取消' : '收藏这条消息') + '</span></button>' +
       '<button class="btn ghost" type="button" data-close-sheet>关闭</button></div>');
   }
@@ -1467,6 +1549,16 @@
     });
   }
 
+  const newsDays = document.getElementById('newsDays');
+  if (newsDays) {
+    newsDays.addEventListener('click', function (event) {
+      const btn = event.target.closest('[data-news-day]');
+      if (!btn) return;
+      store.set({ newsDay: btn.dataset.newsDay });
+      renderNews();
+    });
+  }
+
   const sectorSearch = document.getElementById('sectorSearch');
   if (sectorSearch) {
     sectorSearch.addEventListener('input', function () {
@@ -1478,7 +1570,7 @@
   renderNews();
   renderSectors();
 
-  window.APP_DATA = { NEWS: NEWS, SECTORS: SECTORS };
+  window.APP_DATA = { NEWS: ALL_NEWS, SECTORS: SECTORS };
   window.APP_ACTIONS = { openNews: openNews, openSector: openSector };
 })();
 </script>
@@ -1919,11 +2011,11 @@
 
   function openFavorites() {
     const favs = Array.from(store.get('favorites'));
-    const items = DATA.NEWS.filter(function (n) { return favs.indexOf(n.id) !== -1; });
+    const items = DATA.NEWS.filter(function (n) { return favs.indexOf(n._id || n.id) !== -1; });
     UI.openSheet('收藏消息',
       items.length
         ? items.map(function (n) {
-            return '<button class="list-link" type="button" data-open-news="' + n.id + '">' +
+            return '<button class="list-link" type="button" data-open-news="' + (n._id || n.id) + '">' +
               '<span class="rank ' + (n.rank <= 3 ? 'r' + n.rank : 'plain') + '">' + n.rank + '</span>' +
               '<span class="t">' + esc(n.title) + '</span>' +
               '<svg class="icon chev" aria-hidden="true"><use href="#i-chevron"/></svg></button>';
@@ -2092,7 +2184,12 @@
   var rng = mmdd(d0) + ' 至 ' + mmdd(d2);
 
   txt('newsDate', mmdd(d2) + ' 收盘 · 数据截至 ' + mmdd(d2));
-  txt('newsCount', D.briefs.length + ' 条 · 深度 ' + D.briefs.filter(function (b) { return b.deep; }).length + ' 篇');
+  var arch = D.newsArchive || {};
+  var archDays = Object.keys(arch).length;
+  var archN = Object.keys(arch).reduce(function (n, k) { return n + (arch[k] || []).length; }, 0);
+  txt('newsCount', archDays
+    ? archN + ' 条 · 跨 ' + archDays + ' 天'
+    : D.briefs.length + ' 条 · 深度 ' + D.briefs.filter(function (b) { return b.deep; }).length + ' 篇');
   var sdates = (D.sectorDates || dd);
   txt('sectorMeta', '板块强度 · 每日涨停家数前 10 名 · 左右滑动看历史');
   txt('sectorNote', '黄色格为最新交易日涨停家数第一的板块；每格为「涨停家数 / 板块涨幅 / 最高连板」，点开看当日涨停股。涨跌家数与细分题材数暂无公开接口，不填假数据。');
