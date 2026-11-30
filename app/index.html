@@ -1688,6 +1688,77 @@
     });
   }
 
+  /* 全部个股（跨组去重），用于按选中交易日重新分组：某只股今天断板，前一日可能是最高板 */
+  const LADDER_ALL_ROWS = (function () {
+    const seen = {}, out = [];
+    LADDER_GROUPS.forEach(function (g) {
+      g.rows.forEach(function (r) {
+        const key = r.code || r.name;
+        if (seen[key]) return;
+        seen[key] = 1;
+        out.push(r);
+      });
+    });
+    return out;
+  })();
+
+  /* 某一天的连板高度：优先后端算好的连续板数 o，回退从标签解析 */
+  function cellHeight(cell) {
+    if (!cell) return 0;
+    if (typeof cell.o === 'number') return cell.o;
+    const t = cell.t || '';
+    if (t.indexOf('首板') !== -1) return 1;
+    let m = /(\d+)\s*连板/.exec(t);
+    if (m) return parseInt(m[1], 10) || 1;
+    m = /(\d+)\s*天\s*(\d+)\s*板/.exec(t);
+    if (m) return parseInt(m[2], 10) || 1;
+    return 0;
+  }
+
+  function mdLabel(day) {
+    const p = String(day || '').split('-');
+    return p.length >= 2 ? (parseInt(p[0], 10) + '月' + parseInt(p[1], 10) + '日') : String(day || '');
+  }
+
+  /* 按选中交易日重排：连板高度高的在前，断板/首板各自成组，当日无格的个股不出现 */
+  function groupsForDay(day, filter) {
+    const lian = [], shou = [], broken = [];
+    LADDER_ALL_ROWS.forEach(function (row) {
+      if (!matchesFilter(row, filter)) return;
+      const cell = (row.cells || {})[day];
+      if (!cell) return;
+      if (cell.k === 'broken') { broken.push(row); return; }
+      if (cellHeight(cell) >= 2) lian.push(row); else shou.push(row);
+    });
+    const byName = function (a, b) { return String(a.name).localeCompare(String(b.name), 'zh'); };
+    lian.sort(function (a, b) {
+      const diff = cellHeight(b.cells[day]) - cellHeight(a.cells[day]);
+      return diff !== 0 ? diff : byName(a, b);
+    });
+    const idx = LADDER_DATES.indexOf(day);
+    const prevDay = idx > 0 ? LADDER_DATES[idx - 1] : '';
+    broken.sort(function (a, b) {
+      const diff = prevDay
+        ? cellHeight((b.cells || {})[prevDay]) - cellHeight((a.cells || {})[prevDay]) : 0;
+      return diff !== 0 ? diff : byName(a, b);
+    });
+    shou.sort(byName);
+    const out = [];
+    if (lian.length) {
+      out.push({ title: '连板梯队', tone: '', rows: lian,
+        stat: lian.length + ' 只 · 最高 ' + cellHeight(lian[0].cells[day]) + ' 连板' });
+    }
+    if (broken.length) {
+      out.push({ title: '断板 / 炸板', tone: 'alt', rows: broken,
+        stat: broken.length + ' 只 · ' + mdLabel(prevDay) + '涨停未延续' });
+    }
+    if (shou.length) {
+      out.push({ title: '首板股', tone: 'last', rows: shou,
+        stat: shou.length + ' 只 · 首板' });
+    }
+    return out;
+  }
+
   function stateCell(day, cells, activeCol) {
     const cell = cells && cells[day];
     if (!cell) return '<td class="l-cell' + (activeCol === day ? ' active' : '') + '"><span class="dim">—</span></td>';
@@ -1711,11 +1782,7 @@
       }).join('');
     }
 
-    const groups = LADDER_GROUPS.map(function (group) {
-      return Object.assign({}, group, {
-        rows: group.rows.filter(function (row) { return matchesFilter(row, filter); })
-      });
-    }).filter(function (group) { return group.rows.length > 0; });
+    const groups = groupsForDay(activeCol, filter);
 
     const wrap = document.getElementById('ladderWrap');
     if (!wrap) return;

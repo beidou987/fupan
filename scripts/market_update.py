@@ -727,16 +727,18 @@ def build(dates, raw):
             cells = {}
             for i, dd in enumerate(ladder_dates):
                 info = (day_index.get(dd) or {}).get(code)
+                em_lbc = (em_index.get(dd) or {}).get(code)
                 if info:
                     lbc = int(info.get("lbc") or 1)
                     # 同花顺的 high 常是「13天8板」这类非连续口径，直接按 lbc 输出会误标成「8连板」
                     label = (info.get("label") or "").strip()
                     if not label:
                         label = "首板" if lbc < 2 else "%d连板" % lbc
-                    cells[dd] = {"t": label, "k": "state"}
-                elif (em_index.get(dd) or {}).get(code):
-                    lbc = em_index[dd][code]
-                    cells[dd] = {"t": "首板" if lbc < 2 else "%d连板" % lbc, "k": "state"}
+                    # o = 该日连板高度，用于前端按选中交易日排序：优先东财连续板数，缺则用同花顺解析值
+                    cells[dd] = {"t": label, "o": int(em_lbc or lbc), "k": "state"}
+                elif em_lbc:
+                    cells[dd] = {"t": "首板" if em_lbc < 2 else "%d连板" % em_lbc,
+                                 "o": em_lbc, "k": "state"}
                 elif i and ((day_index.get(ladder_dates[i - 1]) or {}).get(code)
                             or (em_index.get(ladder_dates[i - 1]) or {}).get(code)):
                     cells[dd] = {"t": "断板", "k": "broken"}
