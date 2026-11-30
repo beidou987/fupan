@@ -446,7 +446,9 @@ LJZ_COLS = [
 ]
 LJZ_SKIP = ["招聘", "招募", "大赛", "榜单", "活动报名", "公益", "年会", "论坛", "沙龙",
             "课程", "直播预告", "讲座", "非遗", "读书", "诗会", "书画", "演出", "健康科普",
-            "文旅", "旅游", "美食", "景区", "演唱会", "亮相", "揭晓"]
+            "文旅", "旅游", "美食", "景区", "演唱会", "亮相", "揭晓",
+            "恳谈会", "招商引资", "推介会", "洽谈会", "招商", "揭牌", "启幕",
+            "对接会", "专场", "在沪举行"]
 LJZ_WORDS = ["A股", "上市公司", "股价", "估值", "市值", "涨停", "板块", "产业链", "业绩",
              "订单", "产能", "出货", "毛利", "融资", "并购", "回购", "减持", "增持", "IPO",
              "基金", "券商", "北向", "指数", "营收", "净利润", "出口", "库存", "价格战"]
@@ -490,16 +492,41 @@ def _nuxt_data(html_text):
     return root if isinstance(root, dict) else None
 
 
-def _ljz_list(kind, slug, timeout=25):
-    """取栏目页内嵌的文章列表（含 publishedAt / summary / sectionName）。"""
-    r = requests.get("https://www.ljzfin.com/%s/%s" % (kind, slug),
-                     headers={"User-Agent": UA_PC}, timeout=timeout, verify=False)
-    root = _nuxt_data(r.text)
-    if not root:
-        return []
-    blk = (root.get("data") or {}).get("portal-%s-%s" % (kind, slug)) or {}
-    items = blk.get("items") or []
-    return items if isinstance(items, list) else []
+def _ljz_list(kind, slug, timeout=25, pages=2):
+    """取栏目页内嵌的文章列表（含 publishedAt / summary / sectionName）。
+
+    栏目页第一页只放最近十几到二十条，深度周刊（风险预警每周一期）会被很快挤出去；
+    站点的 ?page=N 参数可用，因此按页翻取并跨页去重，让窗口内（max_age_days）的稿子都能进来。
+    """
+    out, seen = [], set()
+    for page in range(1, pages + 1):
+        url = "https://www.ljzfin.com/%s/%s" % (kind, slug)
+        if page > 1:
+            url += "?page=%d" % page
+        try:
+            r = requests.get(url, headers={"User-Agent": UA_PC}, timeout=timeout, verify=False)
+            root = _nuxt_data(r.text)
+        except Exception as exc:                               # noqa: BLE001
+            print("    陆家嘴栏目翻页失败 %s/%s p%d %s" % (kind, slug, page, exc))
+            continue
+        if not root:
+            continue
+        blk = (root.get("data") or {}).get("portal-%s-%s" % (kind, slug)) or {}
+        items = blk.get("items") or []
+        if not isinstance(items, list) or not items:
+            break
+        fresh = 0
+        for it in items:
+            aid = it.get("id") or ""
+            if aid and aid in seen:
+                continue
+            if aid:
+                seen.add(aid)
+            out.append(it)
+            fresh += 1
+        if fresh == 0:            # 该页没有新条目，后面不会有更多
+            break
+    return out
 
 
 def _ljz_meta(html):
@@ -537,7 +564,7 @@ def _ljz_html_fallback(timeout=25):
     return out
 
 
-def ljz_deep(theme_names, limit=5, max_age_days=21, now=None):
+def ljz_deep(theme_names, limit=6, max_age_days=7, now=None):
     """陆家嘴金融网深度文章：多栏目合并，按新鲜度 + 当日题材命中 + 股市相关度排序。
 
     排除招聘/大赛/论坛/公益/文旅等非投资内容；财经频道只保留「证券市场」子栏目。
@@ -595,7 +622,9 @@ def ljz_deep(theme_names, limit=5, max_age_days=21, now=None):
     if colstat:
         print("    陆家嘴栏目：%s" % "、".join(colstat))
 
-    cands.sort(key=lambda x: (-x["score"], x["pub"]), reverse=False)
+    # 先按发布时间倒序，再按分数稳定排序：同一分数下新稿在前，避免旧稿顶到首位
+    cands.sort(key=lambda x: x["pub"], reverse=True)
+    cands.sort(key=lambda x: -x["score"])
     out, per_col, per_topic, titles = [], {}, {}, set()
     for c in cands:
         if len(out) >= limit:
@@ -752,7 +781,7 @@ def ndrc_news(days=4):
     return out
 
 
-def collect(theme_names, limit=12, days=3, deep_limit=4):
+def collect(theme_names, limit=24, days=3, deep_limit=6):
     """合并快讯与深度文章：陆家嘴深度置顶并标记，快讯按影响力随后。
 
     宁缺毋滥：没有板块指向的消息、个股公告类消息一律丢弃，不为了凑条数留在列表里。
@@ -774,6 +803,9 @@ def collect(theme_names, limit=12, days=3, deep_limit=4):
         except Exception as exc:  # noqa: BLE001
             errors.append("%s抓取失败：%s" % (name, exc))
             print("    新闻源失败 %s %s" % (name, exc))
+
+    # 深度文章同样要过活动类过滤，否则招商/文旅稿会顶到消息面第一条
+    deep_items = [x for x in deep_items if not any(w in x["title"] for w in OFF_TOPIC)]
 
     raw_items = list(items)
     raw_n = len(items)
@@ -858,12 +890,40 @@ def collect(theme_names, limit=12, days=3, deep_limit=4):
         per_src[src] = per_src.get(src, 0) + 1
         picked.append(it)
 
+    # 深度文章不再无条件置顶：与快讯按同一把尺子（影响力 + 时效）打分，只有近期且有分量的才自然后排前面
+    now = datetime.now(CST)
     for i, it in enumerate(deep_items):
         it["tags"] = _tags_from(it["title"], it["body"] + " " + " ".join(it.get("subjects") or []),
                                 theme_names) or list(it.get("subjects") or [])[:2]
-        it["score"] = 3
+        base = _score(it.get("kind"), it.get("level"), it["title"],
+                      (it["body"] or "") + " " + " ".join(it.get("subjects") or []))
+        base += 2 * min(4, len(it["tags"]))
+        try:
+            age = (now - datetime.strptime(it["time"][:10], "%Y-%m-%d").replace(tzinfo=CST)).days
+        except Exception:  # noqa: BLE001
+            age = 9
+        base += 8 if age <= 1 else 4 if age <= 2 else 1 if age <= 3 else 0   # 时效只是加分项，不能盖过分量
+        if any(w in it["title"] for w in DEEP_WORDS):
+            base += 6                                                          # 真正的分析/展望/预警再加权
+        base += min(12, 3 * sum(1 for w in LJZ_WORDS
+                                if w in (it["title"] + " " + (it["body"] or "")[:400])))
+        it["score"] = base
         it["rank_deep"] = i
-    return deep_items + picked, errors
+
+    pool = picked + list(deep_items)
+    pool.sort(key=lambda x: x.get("time") or "", reverse=True)   # 先按发布时间倒序
+    pool.sort(key=lambda x: -(x.get("score") or 0))            # 再按影响力稳定排序
+    feed = pool[:limit]
+    # 前三条内最多两条深度，避免深度稿刷屏；多出来的深度顺延到后面
+    for _ in range(3):
+        deep_top = [i for i, x in enumerate(feed[:3]) if x.get("deep")]
+        if len(deep_top) <= 2:
+            break
+        swap = next((j for j in range(3, len(feed)) if not feed[j].get("deep")), None)
+        if swap is None:
+            break
+        feed[deep_top[-1]], feed[swap] = feed[swap], feed[deep_top[-1]]
+    return feed, errors
 
 
 if __name__ == "__main__":

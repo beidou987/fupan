@@ -774,15 +774,16 @@ def build(dates, raw):
 
     # 消息面：真实新闻（财联社电报 / 中国政府网 / 发改委），缺失时回退盘后速览
     briefs = []
+    briefs_all = []
     if news_items:
         tone_map = {"official": "brown", "cls": "red"}
-        for i, it in enumerate(news_items[:12], 1):
+        for i, it in enumerate(news_items, 1):
             tags = []
             for t in (it.get("tags") or [])[:4]:
                 tags.append([t, "hot" if is_hot_tag(t) else "concept"])
             if not tags:
                 tags = [[it.get("source") or "市场消息", "concept"]]
-            briefs.append({
+            briefs_all.append({
                 "id": "b%d" % i, "rank": i,
                 "hot": (it.get("score") or 0) >= 4,
                 "tone": tone_map.get(it.get("kind"), "dark") if i <= 3 else "dark",
@@ -797,6 +798,7 @@ def build(dates, raw):
                 "policy": bool(it.get("policy")),
                 "paper": bool(it.get("paper")),
             })
+    briefs = briefs_all[:12]          # 首页消息面仍只放 12 条
     if not briefs:
         DEGRADED.append("消息面新闻源不可用，回退收盘行情速览")
         rank = 1
@@ -820,7 +822,7 @@ def build(dates, raw):
             })
             rank += 1
 
-    # 消息归档：按每条消息自身的日期累积，供前端按日期分组回看；保留最近 30 天、每天最多 12 条
+    # 消息归档：按每条消息自身的日期累积，供前端按日期分组回看；保留最近 30 天、每天最多 20 条
     news_archive = {}
     prev_briefs = []
     try:
@@ -839,18 +841,21 @@ def build(dates, raw):
     def _news_key(text):
         return "".join(ch for ch in (text or "") if ch.isalnum())[:16]
 
-    # 上一版 briefs 也并入归档，否则每次重跑只剩当前一批，历史会被冲掉
-    for b in list(prev_briefs) + list(briefs):
+    if not briefs_all:
+        briefs_all = list(briefs)     # 降级速览也要进归档
+    # 上一版 briefs 与本次抓到的全部条目都并入归档：首页只展示 12 条，
+    # 但归档要留全，否则深度稿/政策稿一被挤出首页就永久丢失
+    for b in list(prev_briefs) + list(briefs_all):
         day = (b.get("time") or "")[:10] or d2
         bucket = [x for x in news_archive.get(day, []) if _news_key(x.get("title")) != _news_key(b.get("title"))]
         bucket.append(b)
         # 桶内先按时间倒序，再按重要度稳定排序：热/政策/深度在前，其次是较新的
         bucket.sort(key=lambda x: (x.get("time") or ""), reverse=True)
         bucket.sort(key=lambda x: (-int(bool(x.get("hot"))), -int(bool(x.get("policy") or x.get("deep")))))
-        news_archive[day] = bucket[:12]
+        news_archive[day] = bucket[:20]
     # 同一天内重排 id/rank，避免不同批次合并后出现重复 id
     for day in list(news_archive.keys()):
-        items = news_archive[day][:12]
+        items = news_archive[day][:20]
         news_archive[day] = [dict(x, id="b%d" % (i + 1), rank=i + 1) for i, x in enumerate(items)]
     news_archive = {k: news_archive[k] for k in sorted(news_archive.keys())[-30:]}
     print("    消息归档：%d 个日期 / %d 条" % (len(news_archive), sum(len(v) for v in news_archive.values())))
