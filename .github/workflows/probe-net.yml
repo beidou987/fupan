@@ -31,4 +31,19 @@ jobs:
           probe "THS-涨停池(dataapi)" "https://data.10jqka.com.cn/dataapi/limit_up/block_top?filter=HS,GEM2STAR&date=20261130&page=1&limit=3&field=199112&order=desc"
           probe "THS-热度榜" "https://dq.10jqka.com.cn/fuyao/hot_list_data/out/hot_list/v1/stock?stock_type=a&type=hour&list_type=normal"
           probe "TX-日线" "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=sh000001,day,2026-11-26,2026-11-30,5,qfq"
+
+          probe2 () {
+            name="$1"; url="$2"
+            out=$(curl -sSL -m 25 -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120 Safari/537.36" \
+                  -e "https://data.eastmoney.com/bkzj/gn.html" \
+                  -w "\n__CODE__%{http_code}__LEN__%{size_download}__URL__%{url_effective}" "$url" 2>&1)
+            meta=$(printf '%s' "$out" | tail -n1)
+            body=$(printf '%s' "$out" | sed '$d' | tr -d '\n' | cut -c1-400)
+            echo "[$name] $meta"
+            echo "    $body"
+          }
+          probe2 "EM-概念资金流(-L)" "https://push2.eastmoney.com/api/qt/clist/get?pn=1&pz=6&po=1&np=1&fltt=2&invt=2&fid=f62&fs=m:90+t:3&fields=f12,f14,f6,f62,f66,f72,f184"
+          probe2 "EM-概念列表(无资金流)" "https://push2.eastmoney.com/api/qt/clist/get?pn=1&pz=6&po=1&np=1&fltt=2&invt=2&fid=f3&fs=m:90+t:3&fields=f12,f14,f3"
+          probe2 "EM-板块日线明细" "https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=90.BK0493&fields1=f1,f2&fields2=f51,f53,f56&klt=101&fqt=1&lmt=5&end=20500101"
+          probe2 "EM-板块资金流历史" "https://push2his.eastmoney.com/api/qt/stock/fflow/daykline/get?secid=90.BK0493&fields1=f1,f2,f3,f7&fields2=f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61&klt=101&lmt=5"
           probe "XQ-资金流" "https://stock.xueqiu.com/v5/stock/capital/flow.json?symbol=SZ002261"
