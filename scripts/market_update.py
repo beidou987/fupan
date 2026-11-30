@@ -825,6 +825,20 @@ def build(dates, raw):
     news_archive = {k: news_archive[k] for k in sorted(news_archive.keys())[-30:]}
     print("    消息归档：%d 个日期 / %d 条" % (len(news_archive), sum(len(v) for v in news_archive.values())))
 
+    # 涨停池完整性自检：抓取被截断时宁可显式标注，也不要静默把个股标成断板
+    pool_gaps = []
+    for d in dates:
+        em_tc = int((pools.get(d) or {}).get("tc") or 0)
+        em_n = len((pools.get(d) or {}).get("pool") or [])
+        if em_tc and em_n < em_tc:
+            pool_gaps.append("东财涨停池 %s 仅取回 %d/%d 家，该日断板分组可能少于实际"
+                             % (md_cn(d), em_n, em_tc))
+        ths_p = ths_pools_raw.get(d) or {}
+        ths_n, ths_total = len(ths_p.get("list") or []), int(ths_p.get("total") or 0)
+        if ths_total and ths_n < ths_total:
+            pool_gaps.append("同花顺涨停池 %s 仅取回 %d/%d 家，该日历史格子可能有空缺"
+                             % (md_cn(d), ths_n, ths_total))
+
     now = datetime.now(CST)
     return {
         "generatedAt": now.strftime("%Y-%m-%dT%H:%M:%S+08:00"),
@@ -847,7 +861,7 @@ def build(dates, raw):
         "gaps": [
             "板块涨跌家数与资金流接口未开通，题材页以真实首板/连板结构替代",
             "炸板池明细不可用，回封标记取自涨停池 zbc 字段",
-        ],
+        ] + pool_gaps,
         "dataDate": d2,
     }
 
