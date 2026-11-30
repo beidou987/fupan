@@ -734,8 +734,17 @@ def build(dates, raw):
                     label = (info.get("label") or "").strip()
                     if not label:
                         label = "首板" if lbc < 2 else "%d连板" % lbc
-                    # o = 该日连板高度，用于前端按选中交易日排序：优先东财连续板数，缺则用同花顺解析值
-                    cells[dd] = {"t": label, "o": int(em_lbc or lbc), "k": "state"}
+                    # o = 该日连板高度（前端按选中交易日排序用），力求与格子显示的标签一致：
+                    # 「N天M板」的 M 是累计板数、不是连续高度，改用东财连续板数，避免虚高排到真高标之前
+                    if "天" in label and "板" in label:
+                        height = int(em_lbc or 1)
+                    elif label == "首板":
+                        height = 1
+                    elif "连板" in label:
+                        height = int(label.replace("连板", "").strip() or lbc)
+                    else:
+                        height = lbc
+                    cells[dd] = {"t": label, "o": height, "k": "state"}
                 elif em_lbc:
                     cells[dd] = {"t": "首板" if em_lbc < 2 else "%d连板" % em_lbc,
                                  "o": em_lbc, "k": "state"}
