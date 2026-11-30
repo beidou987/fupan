@@ -183,6 +183,25 @@ def ths_limit_up(compact):
     return total or len(out), out
 
 
+HOT_URL = "https://dq.10jqka.com.cn/fuyao/hot_list_data/out/hot_list/v1/stock"
+
+
+def ths_hot():
+    """同花顺热度榜前 100：供「接力人气」按概念内个股热度求均值。"""
+    r = requests.get(HOT_URL, params={"stock_type": "a", "type": "hour", "list_type": "normal"},
+                     headers=THS_HEADERS, timeout=25)
+    d = r.json()
+    if d.get("status_code") not in (0, "0"):
+        raise RuntimeError("热度榜返回 %s" % d.get("status_msg"))
+    out = {}
+    for i, x in enumerate(((d.get("data") or {}).get("stock_list") or []), 1):
+        code = x.get("code") or ""
+        if not code:
+            continue
+        out[code] = {"rank": i, "rate": float(x.get("rate") or 0), "name": x.get("name") or ""}
+    return out
+
+
 def ths_blocks(compact):
     """同花顺题材板块：板块涨跌幅 + 当日涨停成分股（含涨停原因、首封时间、几日几板）。"""
     r = requests.get("https://data.10jqka.com.cn/dataapi/limit_up/block_top", params={
@@ -850,6 +869,89 @@ def build(dates, raw):
             pool_gaps.append("同花顺涨停池 %s 仅取回 %d/%d 家，该日历史格子可能有空缺"
                              % (md_cn(d), ths_n, ths_total))
 
+    # ---- 大数据：概念维度 Top10
+    # 「主力净流入」取同花顺概念资金流当日快照（全成分股口径，净额降序前 50）；
+    # 概念全成分股接口不可得时，其余指标以当日涨停股为样本计算，口径写在问号弹层里。
+    # 顺序与复盘盒子大数据页一致：dde → 主力净流入 → 进攻强度 → 增量资金 → 涨停封单总额 → 接力人气
+    hot_rank = load_opt("hot-rank.json")
+    flow = load_opt("concept-flow.json") or {}
+    flow_date = flow.get("date") or ""
+    flow_rows = flow.get("rows") or []
+    if not (flow_date and flow_date in dates and flow_rows):
+        flow_date, flow_rows = "", []
+    BIGDATA_METRICS = [
+        {"key": "dde", "title": "dde 大单净额", "unit": "亿元", "available": False,
+         "why": "需要概念级大单资金流：东财 push2 在沙箱与 GitHub Actions 均返回 502，"
+                "同花顺概念资金流接口 401（页面可读但不拆大单），雪球/腾讯/新浪/iFinD 均无此口径。"
+                "不给数值，避免估算代替真值。",
+         "desc": "概念内成分股的大单资金净额合计，用于判断大资金是净买还是净卖。"
+                 "复盘盒子该指标口径未公开（同花顺个股「DDE 大单净额」为超大单+大单），本页暂无可用数据源。"},
+        {"key": "mainflow", "title": "主力净流入", "unit": "亿元", "available": bool(flow_rows),
+         "why": "本次运行未取到同花顺概念资金流（抓取步骤失败、未安装 playwright，或当日尚未收盘），下次运行补全。",
+         "desc": "该概念所有成分股当日资金净额合计（流入 − 流出），正值越大说明资金越偏进攻。"
+                 "本页取自同花顺概念资金流当日快照，为全部委托口径，与复盘盒子「主力（大单）」口径可能不同；"
+                 "该页只有当日快照，历史交易日没有可比数据。"},
+        {"key": "attack", "title": "进攻强度", "unit": "%", "available": True,
+         "desc": "自建口径：封单额 ÷ 成交额 × 100，衡量封板资金相对当日换手的坚决程度，不是复盘盒子原值。"},
+        {"key": "inflow", "title": "增量资金", "unit": "%", "available": True,
+         "desc": "当日成交额相对于上一交易日的增长情况，可能反映交易活跃度的变化。"
+                 "本页口径：以该概念当日涨停股为样本，比较同一批股票在两个交易日的成交额合计。"},
+        {"key": "fund", "title": "涨停封单总额", "unit": "亿元", "available": True,
+         "desc": "该概念当日涨停股封单额合计，封单越大说明承接越坚决。"
+                 "数据取自同花顺涨停池的封单额字段（元），汇总后换算为亿元。"},
+        {"key": "hot", "title": "接力人气", "unit": "万热度", "available": True,
+         "desc": "某概念中所有成分股人气排名的平均值，可能反映参与接力的情绪。"
+                 "本页口径：以该概念当日涨停股为样本，取同花顺热度榜热度值求平均；热度榜只有当日快照。"},
+    ]
+    bigdata = {"dates": [], "metrics": BIGDATA_METRICS, "byDate": {}, "flowDate": flow_date}
+    for day in dates:
+        blocks = ths_blocks_raw.get(day) or []
+        if not blocks:
+            continue
+        limit_map = {x.get("code"): x for x in ((ths_pools_raw.get(day) or {}).get("list") or [])}
+        prev = dates[dates.index(day) - 1] if dates.index(day) > 0 else ""
+        hot_day = hot_rank.get(day) or {}
+        rec = {m["key"]: [] for m in BIGDATA_METRICS if m["available"]}
+        for b in blocks:
+            name = (b.get("name") or "").strip()
+            codes = [s.get("code") for s in (b.get("stock_list") or []) if s.get("code")]
+            if not name or not codes:
+                continue
+            fund = sum(float((limit_map.get(c) or {}).get("order_amount") or 0) for c in codes)
+            amt_now = sum(float(((stock_series.get(c) or {}).get(day) or {}).get("amount") or 0)
+                          for c in codes)
+            amt_prev = sum(float(((stock_series.get(c) or {}).get(prev) or {}).get("amount") or 0)
+                           for c in codes) if prev else 0
+            rates = [float((hot_day.get(c) or {}).get("rate") or 0)
+                     for c in codes if c in hot_day]
+            sub = "%d 家涨停" % len(codes)
+            if amt_prev > 0 and amt_now > 0:
+                rec["inflow"].append({"name": name, "sub": sub,
+                                      "value": round((amt_now / amt_prev - 1) * 100, 2)})
+            if fund > 0:
+                rec["fund"].append({"name": name, "sub": sub, "value": round(fund / 1e8, 2)})
+            if rates:
+                rec["hot"].append({"name": name, "sub": sub,
+                                   "value": round(sum(rates) / len(rates) / 1e4, 2)})
+            if fund > 0 and amt_now > 0:
+                rec["attack"].append({"name": name, "sub": sub,
+                                      "value": round(fund / amt_now * 100, 2)})
+        if day == flow_date:
+            for r in flow_rows:
+                try:
+                    net = round(float(r.get("net")), 2)
+                except (TypeError, ValueError):
+                    continue
+                rec.setdefault("mainflow", []).append(
+                    {"name": (r.get("name") or "").strip(),
+                     "sub": "%d 只成分股" % int(r.get("n") or 0), "value": net})
+        out = {}
+        for key, rows in rec.items():
+            rows.sort(key=lambda x: -x["value"])
+            out[key] = rows[:10]
+        bigdata["byDate"][day] = out
+        bigdata["dates"].append(day)
+
     now = datetime.now(CST)
     return {
         "generatedAt": now.strftime("%Y-%m-%dT%H:%M:%S+08:00"),
@@ -861,6 +963,7 @@ def build(dates, raw):
         "stocks": stocks_detail,
         "briefs": briefs,
         "newsArchive": news_archive,
+        "bigdata": bigdata,
         "billboard": bills,
         "ladder": {"dates": ladder_dates, "maxLbc": max_lbc, "groups": groups},
         "sources": [
@@ -1117,6 +1220,16 @@ def run_online(dates):
             DEGRADED.append("同花顺题材板块不可用（%s），题材页回退东财聚合" % d)
     atomic_write(os.path.join(RAW, "ths-limitup.json"), json.dumps(ths_pools_raw, ensure_ascii=False))
     atomic_write(os.path.join(RAW, "ths-blocks.json"), json.dumps(ths_blocks_raw, ensure_ascii=False))
+
+    # 热度榜只有「当前榜单」一个快照，因此只给最新交易日用，历史日留空由页面标注
+    try:
+        ths_hot_raw = {dates[-1]: ths_hot()}
+        print("    热度榜 %d 只（%s）" % (len(ths_hot_raw[dates[-1]]), dates[-1]))
+        atomic_write(os.path.join(RAW, "hot-rank.json"),
+                     json.dumps(ths_hot_raw, ensure_ascii=False))
+    except Exception as exc:  # noqa: BLE001
+        print("    热度榜失败", exc)
+        DEGRADED.append("同花顺热度榜不可用（%s），接力人气缺当日数据" % dates[-1])
 
     print("10/11 腾讯个股快照")
     codes = sorted({x["c"] for p in pools.values() for x in p["pool"]})

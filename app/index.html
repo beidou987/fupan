@@ -1630,14 +1630,17 @@
         '<span class="bd-cap">排名 TOP · 10</span>';
       if (!m.available) {
         return '<section class="bd-card">' + head +
-          '<div class="bd-empty"><b>数据源暂不可达</b>该榜单依赖实时资金流接口，当前环境全部不可达，'
-          + '故不提供数值，避免估算代替真值。点「?」看已试数据源。</div></section>';
+          '<div class="bd-empty"><b>数据源暂不可达</b>' +
+          esc(m.why || '该榜单依赖实时资金流接口，当前环境全部不可达，故不提供数值，避免估算代替真值。') +
+          '</div></section>';
       }
       const rows = (day && day[m.key]) || [];
       if (!rows.length) {
         const why = m.key === 'hot'
           ? '热度榜只有当日快照，历史交易日本站未采集。'
-          : '该日板块明细缺失，等待下次运行补全。';
+          : (m.key === 'mainflow'
+            ? '资金流只有当日快照，历史交易日没有可比数据。'
+            : '该日板块明细缺失，等待下次运行补全。');
         return '<section class="bd-card">' + head +
           '<div class="bd-empty"><b>该日暂无数据</b>' + why + '</div></section>';
       }
