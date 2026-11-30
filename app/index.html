@@ -65,18 +65,6 @@
     .app-shell{box-shadow:0 0 80px rgba(0,0,0,.55)}
   }
 
-  /* 状态栏 */
-  .statusbar{
-    height:38px;display:flex;align-items:center;justify-content:space-between;
-    padding:0 18px;font-size:12.5px;font-weight:600;color:#dbe4f5;letter-spacing:.2px;
-  }
-  .statusbar .sb-right{display:flex;align-items:center;gap:6px}
-  .statusbar .icon{width:16px;height:16px;stroke-width:1.9}
-  .sb-time{font-variant-numeric:tabular-nums}
-  .sb-battery{width:22px;height:11px;border:1px solid rgba(255,255,255,.55);border-radius:3px;position:relative;display:inline-block}
-  .sb-battery::after{content:"";position:absolute;inset:2px;width:64%;background:#dbe4f5;border-radius:1px}
-  .sb-battery::before{content:"";position:absolute;right:-3px;top:3px;width:2px;height:5px;background:rgba(255,255,255,.55);border-radius:0 1px 1px 0}
-
   /* 图标 */
   .icon{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
   .icon-sm{width:18px;height:18px}
@@ -639,16 +627,6 @@
 </svg>
 
 <div class="app-shell" id="app">
-  <div class="statusbar" aria-hidden="true">
-    <span class="sb-time" id="sbTime">--:--</span>
-    <span class="sb-right">
-      <svg class="icon" viewBox="0 0 24 24"><path d="M4 20v-4M9 20v-7M14 20v-10M19 20V6"/></svg>
-      <svg class="icon" viewBox="0 0 24 24"><path d="M3 9.5a14 14 0 0 1 18 0M6.5 13a9 9 0 0 1 11 0M10 16.5a4 4 0 0 1 4 0"/><circle cx="12" cy="19.5" r=".6" fill="currentColor" stroke="none"/></svg>
-      <span style="font-size:10.5px;letter-spacing:.4px">5G</span>
-      <i class="sb-battery"></i>
-    </span>
-  </div>
-
   <main id="views">
     <section class="view is-active" id="view-news" data-view="news" aria-label="消息面">
       <header class="app-header">
@@ -888,17 +866,6 @@
   tabs.forEach(function (tab) {
     tab.addEventListener('click', function () { setView(tab.dataset.viewLink); });
   });
-
-  /* 状态栏时间 */
-  function paintClock() {
-    const now = new Date();
-    const hh = String(now.getHours()).padStart(2, '0');
-    const mm = String(now.getMinutes()).padStart(2, '0');
-    const el = document.getElementById('sbTime');
-    if (el) el.textContent = hh + ':' + mm;
-  }
-  paintClock();
-  setInterval(paintClock, 30000);
 
   /* 页内提示，替代 alert */
   let toastTimer = null;
