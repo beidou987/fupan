@@ -473,6 +473,7 @@
   .day-row::-webkit-scrollbar{display:none}
   .day-chip{flex:0 0 auto;padding:4px 10px;border-radius:999px;border:1px solid var(--line-strong);background:rgba(255,255,255,.03);color:#aab6cc;font-size:11.5px;line-height:1.5;cursor:pointer;font-family:inherit}
   .day-chip[aria-pressed="true"]{background:rgba(124,92,255,.22);border-color:rgba(150,120,255,.75);color:#e8ecf8}
+  .day-chip.is-empty{opacity:.45}
   .news-day{margin:0 0 16px}
   .news-day-head{display:flex;align-items:baseline;gap:8px;margin:0 0 8px;padding:0 2px;border-bottom:1px solid var(--line);padding-bottom:6px}
   .news-day-head b{font-size:13px;letter-spacing:.02em;color:#e8ecf8}
@@ -1099,14 +1100,27 @@
     return out;
   }
 
-  function renderDays(groups) {
+  /* 日期胶囊始终列出全部归档日（不受当前选中日收窄），计数随「类型 + 搜索」联动 */
+  function dayCounts() {
+    const scope = store.get('newsScope') || 'all';
+    const q = (store.get('newsQuery') || '').trim().toLowerCase();
+    return ARCHIVE.map(function (g) {
+      return {
+        day: g.day,
+        n: g.items.filter(function (n) { return scopeMatch(n, scope) && matchQuery(n, q); }).length
+      };
+    });
+  }
+
+  function renderDays() {
     const bar = document.getElementById('newsDays');
     if (!bar) return;
     const cur = store.get('newsDay') || 'all';
-    const total = groups.reduce(function (n, g) { return n + g.items.length; }, 0);
+    const counts = dayCounts();
+    const total = counts.reduce(function (n, c) { return n + c.n; }, 0);
     const chips = ['<button type="button" class="day-chip" data-news-day="all" aria-pressed="' + (cur === 'all') + '">全部 ' + total + '</button>'];
-    groups.forEach(function (g) {
-      chips.push('<button type="button" class="day-chip" data-news-day="' + g.day + '" aria-pressed="' + (cur === g.day) + '">' + dayLabel(g.day) + ' · ' + g.items.length + '</button>');
+    counts.forEach(function (c) {
+      chips.push('<button type="button" class="day-chip' + (c.n ? '' : ' is-empty') + '" data-news-day="' + c.day + '" aria-pressed="' + (cur === c.day) + '">' + dayLabel(c.day) + ' · ' + c.n + '</button>');
     });
     bar.innerHTML = chips.join('');
   }
@@ -1134,14 +1148,15 @@
     const list = document.getElementById('newsList');
     if (!list) return;
     const groups = filteredGroups();
-    renderDays(groups);
+    renderDays();
     const total = groups.reduce(function (n, g) { return n + g.items.length; }, 0);
     const count = document.getElementById('newsCount');
     if (count) {
       const q = (store.get('newsQuery') || '').trim();
+      const day = store.get('newsDay') || 'all';
       count.textContent = q
         ? total + ' 条 · 搜索“' + q + '”'
-        : total + ' 条 · ' + groups.length + ' 个交易日';
+        : (day === 'all' ? total + ' 条 · 跨 ' + groups.length + ' 天' : total + ' 条 · ' + dayLabel(day));
     }
     if (!total) {
       list.innerHTML = '<div class="empty" style="border:0;background:none"><strong>没有匹配的消息</strong><span>换个题材、概念或个股关键词试试，例如“芯片”“AI”“储能”。</span></div>';
