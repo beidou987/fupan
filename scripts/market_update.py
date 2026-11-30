@@ -152,18 +152,35 @@ def hms(value):
 
 
 def ths_limit_up(compact):
-    """同花顺涨停池：涨停类型、涨停原因、开板次数、封单额、换手率、流通市值、几日几板。"""
-    r = requests.get("https://data.10jqka.com.cn/dataapi/limit_up/limit_up_pool", params={
-        "page": 1, "limit": 200, "field": THS_FIELDS, "filter": "HS,GEM2STAR",
-        "order_field": "330324", "order_type": 0, "date": compact,
-    }, headers=THS_HEADERS, timeout=25)
-    d = r.json()
-    if d.get("status_code") not in (0, "0"):
-        raise RuntimeError("同花顺涨停池返回 %s" % d.get("status_msg"))
-    data = d.get("data") or {}
-    items = data.get("info") or []
-    total = int((data.get("page") or {}).get("total") or len(items))
-    return total, items
+    """同花顺涨停池：涨停类型、涨停原因、开板次数、封单额、换手率、流通市值、几日几板。
+
+    单页 200 条在涨停 400+ 的日子会漏掉中低位连板股（如 11-27 实有 413 家），必须翻页拉全。
+    """
+    items, total, page = [], 0, 1
+    while page <= 6:
+        r = requests.get("https://data.10jqka.com.cn/dataapi/limit_up/limit_up_pool", params={
+            "page": page, "limit": 200, "field": THS_FIELDS, "filter": "HS,GEM2STAR",
+            "order_field": "330324", "order_type": 0, "date": compact,
+        }, headers=THS_HEADERS, timeout=25)
+        d = r.json()
+        if d.get("status_code") not in (0, "0"):
+            raise RuntimeError("同花顺涨停池返回 %s" % d.get("status_msg"))
+        data = d.get("data") or {}
+        total = int((data.get("page") or {}).get("total") or 0)
+        chunk = data.get("info") or []
+        items.extend(chunk)
+        if not chunk or len(items) >= total or len(chunk) < 200:
+            break
+        page += 1
+        time.sleep(0.3)
+    seen, out = set(), []
+    for x in items:
+        code = x.get("code") or ""
+        if code and code in seen:
+            continue
+        seen.add(code)
+        out.append(x)
+    return total or len(out), out
 
 
 def ths_blocks(compact):
@@ -290,12 +307,29 @@ def concept_universe():
 
 
 def zt_pool(compact):
-    d = get_json("https://push2ex.eastmoney.com/getTopicZTPool", {
-        "ut": "7eea3edcaed734bea9cbfc24409ed989", "dpt": "wz.ztzt",
-        "Pageindex": 0, "pagesize": 200, "sort": "fbt:asc", "date": compact,
-    })
-    data = d.get("data") or {}
-    return int(data.get("tc") or 0), data.get("pool") or []
+    """东财涨停池分页拉全：pagesize 200 在涨停 400+ 的日子会漏掉中低位连板股。"""
+    out, tc, page = [], 0, 0
+    while page < 6:
+        d = get_json("https://push2ex.eastmoney.com/getTopicZTPool", {
+            "ut": "7eea3edcaed734bea9cbfc24409ed989", "dpt": "wz.ztzt",
+            "Pageindex": page, "pagesize": 200, "sort": "fbt:asc", "date": compact,
+        })
+        data = d.get("data") or {}
+        tc = int(data.get("tc") or 0)
+        chunk = data.get("pool") or []
+        out.extend(chunk)
+        if not chunk or len(out) >= tc or len(chunk) < 200:
+            break
+        page += 1
+        time.sleep(0.3)
+    seen, rows = set(), []
+    for x in out:
+        code = x.get("c")
+        if code and code in seen:
+            continue
+        seen.add(code)
+        rows.append(x)
+    return tc or len(rows), rows
 
 
 def stock_boards(item):
@@ -682,6 +716,11 @@ def build(dates, raw):
     day_index = {}
     for d in hist_dates:
         day_index[mmdd(d)] = {x["c"]: x for x in ((hist_pools.get(d) or {}).get("list") or [])}
+    # 同花顺口径只含沪深+创业板/科创板，北交所涨停股不在其中，用当日东财池兜底补格子
+    em_index = {}
+    for d in dates:
+        em_index[mmdd(d)] = {x["c"]: int(x.get("lbc") or 1)
+                             for x in (pools.get(d) or {}).get("pool", [])}
     for group in groups:
         for row in group["rows"]:
             code = row.get("code")
@@ -695,7 +734,11 @@ def build(dates, raw):
                     if not label:
                         label = "首板" if lbc < 2 else "%d连板" % lbc
                     cells[dd] = {"t": label, "k": "state"}
-                elif i and (day_index.get(ladder_dates[i - 1]) or {}).get(code):
+                elif (em_index.get(dd) or {}).get(code):
+                    lbc = em_index[dd][code]
+                    cells[dd] = {"t": "首板" if lbc < 2 else "%d连板" % lbc, "k": "state"}
+                elif i and ((day_index.get(ladder_dates[i - 1]) or {}).get(code)
+                            or (em_index.get(ladder_dates[i - 1]) or {}).get(code)):
                     cells[dd] = {"t": "断板", "k": "broken"}
             row["cells"] = cells
 

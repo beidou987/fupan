@@ -132,21 +132,34 @@ def calendar(days=90):
 
 
 def pool(date):
-    r = requests.get("https://data.10jqka.com.cn/dataapi/limit_up/limit_up_pool", params={
-        "page": 1, "limit": 200, "field": FIELDS, "filter": "HS,GEM2STAR",
-        "order_field": "330324", "order_type": 0, "date": date.replace("-", ""),
-    }, headers=THS, timeout=30)
-    d = r.json()
-    if d.get("status_code") not in (0, "0"):
-        raise RuntimeError("涨停池返回 %s" % d.get("status_msg"))
-    data = d.get("data") or {}
-    items = data.get("info") or []
-    out = []
+    """涨停池分页拉全：单页 200 条在涨停 400+ 的日子会漏掉中低位连板股。"""
+    items, total, page = [], 0, 1
+    while page <= 6:
+        r = requests.get("https://data.10jqka.com.cn/dataapi/limit_up/limit_up_pool", params={
+            "page": page, "limit": 200, "field": FIELDS, "filter": "HS,GEM2STAR",
+            "order_field": "330324", "order_type": 0, "date": date.replace("-", ""),
+        }, headers=THS, timeout=30)
+        d = r.json()
+        if d.get("status_code") not in (0, "0"):
+            raise RuntimeError("涨停池返回 %s" % d.get("status_msg"))
+        data = d.get("data") or {}
+        total = int((data.get("page") or {}).get("total") or 0)
+        chunk = data.get("info") or []
+        items.extend(chunk)
+        if not chunk or len(items) >= total or len(chunk) < 200:
+            break
+        page += 1
+        time.sleep(0.3)
+    out, seen = [], set()
     for x in items:
         raw_label = pick_label(x)
         lbc = parse_lbc(raw_label)
+        code = x.get("code") or ""
+        if code and code in seen:
+            continue
+        seen.add(code)
         out.append({
-            "c": x.get("code") or "", "n": x.get("name") or "",
+            "c": code, "n": x.get("name") or "",
             "pct": round(float(x.get("change_rate") or 0), 2),
             "time": hms(x.get("first_limit_up_time")),
             "lbc": lbc,
@@ -154,7 +167,7 @@ def pool(date):
             "type": x.get("limit_up_type") or "",
             "reason": x.get("reason_type") or "",
         })
-    return {"total": int((data.get("page") or {}).get("total") or len(out)), "list": out}
+    return {"total": total or len(out), "list": out}
 
 
 def blocks(date):
