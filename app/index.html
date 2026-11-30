@@ -612,6 +612,28 @@
   .gate-msg.is-ok{color:var(--down)}
   .gate-foot{margin:12px 0 0;padding-top:12px;border-top:1px solid var(--line);color:var(--dim);
     font-size:11px;line-height:1.5;text-align:center}
+  /* 大数据：横滑卡片流，一屏一卡，页面不纵向滚动 */
+  #view-data.is-active{display:flex;flex-direction:column;height:100vh;height:100dvh;overflow:hidden}
+  #dataBody{flex:1;min-height:0;display:flex;flex-direction:column;padding:0 0 calc(var(--tabbar-h) + env(safe-area-inset-bottom)) 0}
+  .mf-datebar{margin:4px 16px 2px}
+  .bd-dim{display:flex;gap:6px;padding:6px 16px 2px}
+  .bd-dim button{min-height:30px;padding:0 14px;border-radius:999px;font-size:12px;color:var(--muted);background:rgba(255,255,255,.05);border:1px solid transparent}
+  .bd-dim button[aria-selected="true"]{color:#fff;background:rgba(96,84,214,.28);border-color:rgba(140,130,255,.5);font-weight:600}
+  .bd-flow{flex:1;min-height:0;display:flex;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scrollbar-width:none}
+  .bd-flow::-webkit-scrollbar{display:none}
+  .bd-flow .bd-card{flex:0 0 100%;max-width:100%;height:100%;display:flex;flex-direction:column;border:none;border-radius:0;background:transparent;padding:8px 18px 4px;scroll-snap-align:start;overflow:hidden}
+  .bd-flow .bd-head{padding-top:4px}
+  .bd-flow .bd-list{flex:1;min-height:0;display:flex;flex-direction:column;justify-content:space-between;padding:8px 0 2px;gap:2px}
+  .bd-flow .bd-row{flex:1;min-height:0;align-items:center}
+  .bd-flow .bd-empty{flex:1;display:flex;flex-direction:column;justify-content:center}
+  .bd-mftabs{display:flex;gap:6px;padding:2px 0 8px}
+  .bd-mftab{flex:1;min-height:30px;border-radius:8px;font-size:12px;color:var(--muted);background:rgba(255,255,255,.05);border:1px solid transparent}
+  .bd-mftab[aria-selected="true"]{color:#fff;background:rgba(22,32,58,.9);border-color:var(--line-strong);font-weight:600}
+  .bd-total{display:flex;justify-content:space-between;align-items:center;margin:0 0 8px;padding:8px 12px;border-radius:10px;background:linear-gradient(90deg,#c07a3f,#e79a5c);color:#2b1809;font-size:11.5px}
+  .bd-total strong{font-size:16px;font-weight:700}
+  .bd-mflist{flex:1;min-height:0;display:flex;flex-direction:column;justify-content:space-between;padding:0;margin:0;list-style:none}
+  .bd-mflist .mf-row{flex:1;min-height:0}
+
 </style>
 </head>
 <body>
@@ -736,14 +758,11 @@
             <span>下一日</span><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg>
           </button>
         </div>
-        <div class="bd-strip" id="bdStrip" aria-label="概念榜单"></div>
-        <div class="mf-tabs" role="tablist" aria-label="资金指标">
-          <button class="mf-tab" type="button" role="tab" data-mf-metric="net" aria-selected="true"><b>净买入</b><span>龙虎榜 TOP · 10</span></button>
-          <button class="mf-tab" type="button" role="tab" data-mf-metric="buy" aria-selected="false"><b>买入额</b><span>龙虎榜 TOP · 10</span></button>
-          <button class="mf-tab" type="button" role="tab" data-mf-metric="sell" aria-selected="false"><b>卖出额</b><span>龙虎榜 TOP · 10</span></button>
+        <div class="bd-dim" id="bdDim" role="tablist" aria-label="榜单维度">
+          <button type="button" role="tab" data-bd-dim="stock" aria-selected="true">个股</button>
+          <button type="button" role="tab" data-bd-dim="concept" aria-selected="false">板块</button>
         </div>
-        <div id="mfContent"></div>
-        <p class="mf-note" id="mfNote">数据为最近三个交易日龙虎榜明细，按个股去重、单位亿元；龙虎榜为盘后公开数据，不构成投资建议。</p>
+        <div class="bd-flow" id="bdFlow" aria-label="榜单卡片"></div>
       </div>
     </section>
 
@@ -1611,8 +1630,9 @@
 
   function fmt(value) { return value.toFixed(2); }
 
-  /* 概念维度榜单（大数据页横滑卡片）：样本为当日该概念的涨停股 */
-  const BD = window.REAL_DATA.bigdata || { dates: [], metrics: [], byDate: {} };
+  /* 大数据榜单：个股 / 板块双维度，横滑一屏一卡 */
+  const BD = window.REAL_DATA.bigdata || { dates: [], metrics: [], stockMetrics: [], byDate: {} };
+  const BD_METRICS = { stock: BD.stockMetrics || [], concept: BD.metrics || [] };
 
   function bdFmt(value, unit) {
     if (unit === '%') return (value > 0 ? '+' : '') + value.toFixed(2) + '%';
@@ -1620,72 +1640,56 @@
     return value.toFixed(2) + ' 万';
   }
 
-  function renderBigdata(date) {
-    const strip = document.getElementById('bdStrip');
-    if (!strip) return;
-    const day = (BD.byDate || {})[date] || null;
-    strip.innerHTML = (BD.metrics || []).map(function (m) {
-      const head = '<div class="bd-head"><h3>' + esc(m.title) + '</h3>' +
-        '<button class="bd-q" type="button" data-bd-q="' + m.key + '" aria-label="' + esc(m.title) + '口径说明">?</button></div>' +
-        '<span class="bd-cap">排名 TOP · 10</span>';
-      if (!m.available) {
-        return '<section class="bd-card">' + head +
-          '<div class="bd-empty"><b>数据源暂不可达</b>' +
-          esc(m.why || '该榜单依赖实时资金流接口，当前环境全部不可达，故不提供数值，避免估算代替真值。') +
-          '</div></section>';
-      }
-      const rows = (day && day[m.key]) || [];
-      if (!rows.length) {
-        const why = m.key === 'hot'
-          ? '热度榜只有当日快照，历史交易日本站未采集。'
-          : (m.key === 'mainflow'
-            ? '资金流只有当日快照，历史交易日没有可比数据。'
-            : '该日板块明细缺失，等待下次运行补全。');
-        return '<section class="bd-card">' + head +
-          '<div class="bd-empty"><b>该日暂无数据</b>' + why + '</div></section>';
-      }
-      const max = Math.max.apply(null, rows.map(function (r) { return Math.abs(r.value); }).concat([0.01]));
-      const list = rows.map(function (r, i) {
-        const w = Math.max(6, Math.round(Math.abs(r.value) / max * 100));
-        const cls = i === 0 ? ' top1' : (i === 1 ? ' top2' : (i === 2 ? ' top3' : ''));
-        return '<li class="bd-row">' +
-          '<span class="bd-rank' + cls + '">' + (i + 1) + '</span>' +
-          '<span class="bd-name" title="' + esc(r.sub || '') + '">' + esc(r.name) + '</span>' +
-          '<span class="bd-track"><span class="bd-bar" style="--w:' + w + '%"></span></span>' +
-          '<span class="bd-val">' + bdFmt(r.value, m.unit) + '</span></li>';
-      }).join('');
-      return '<section class="bd-card">' + head + '<ol class="bd-list">' + list + '</ol></section>';
-    }).join('');
+  function bdRow(r, i, unit, max) {
+    const w = Math.max(6, Math.round(Math.abs(r.value) / max * 100));
+    const cls = i === 0 ? ' top1' : (i === 1 ? ' top2' : (i === 2 ? ' top3' : ''));
+    return '<li class="bd-row">' +
+      '<span class="bd-rank' + cls + '">' + (i + 1) + '</span>' +
+      '<span class="bd-name" title="' + esc(r.sub || '') + '">' + esc(r.name) + '</span>' +
+      '<span class="bd-track"><span class="bd-bar" style="--w:' + w + '%"></span></span>' +
+      '<span class="bd-val">' + bdFmt(r.value, unit) + '</span></li>';
   }
 
-  function renderMf() {
-    const idx = store.get('mfIndex');
-    const metric = store.get('mfMetric') || 'net';
-    const date = MF_DATES[idx];
-    const day = MF[date];
-    const dateEl = document.getElementById('mfDate');
-    if (dateEl) dateEl.textContent = date;
-    renderBigdata(date);
-
-    document.querySelectorAll('[data-mf-metric]').forEach(function (tab) {
-      tab.setAttribute('aria-selected', String(tab.dataset.mfMetric === metric));
-    });
-
-    const content = document.getElementById('mfContent');
-    if (!content) return;
-
-    if (!day || !day.rows || !day.rows.length) {
-      content.innerHTML = '<div class="empty mf-empty"><strong>' + date + ' 暂无龙虎榜数据</strong><span>可用“上一日 / 下一日”切换 ' + MF_DATES[0] + ' 至 ' + MF_DATES[2] + ' 三个交易日。</span></div>';
-      return;
+  function bdMetricCard(m, dim, rows) {
+    const head = '<div class="bd-head"><h3>' + esc(m.title) + '</h3>' +
+      '<button class="bd-q" type="button" data-bd-q="' + dim + ':' + m.key + '" aria-label="' + esc(m.title) + '口径说明">?</button></div>' +
+      '<span class="bd-cap">排名 TOP · 10</span>';
+    if (!m.available) {
+      return '<section class="bd-card">' + head + '<div class="bd-empty"><b>数据源暂不可达</b>' +
+        esc(m.why || '该榜单依赖实时资金流接口，当前环境全部不可达，故不提供数值，避免估算代替真值。') +
+        '</div></section>';
     }
+    if (!rows.length) {
+      const why = (m.key === 'hot' || m.key === 'mainflow')
+        ? '该指标只有当日快照，历史交易日没有可比数据。'
+        : '该日明细缺失，等待下次运行补全。';
+      return '<section class="bd-card">' + head + '<div class="bd-empty"><b>该日暂无数据</b>' + why + '</div></section>';
+    }
+    const max = Math.max.apply(null, rows.map(function (r) { return Math.abs(r.value); }).concat([0.01]));
+    return '<section class="bd-card">' + head + '<ol class="bd-list">' +
+      rows.map(function (r, i) { return bdRow(r, i, m.unit, max); }).join('') + '</ol></section>';
+  }
 
+  function mfCard(date) {
+    const metric = store.get('mfMetric') || 'net';
+    const day = MF[date];
     const labels = { net: '净买入', buy: '买入额', sell: '卖出额' };
-    const field = (metric === 'buy' || metric === 'sell') ? metric : 'net';
+    const tabs = ['net', 'buy', 'sell'].map(function (k) {
+      return '<button class="bd-mftab" type="button" role="tab" data-mf-metric="' + k + '" aria-selected="' +
+        String(k === metric) + '">' + labels[k] + '</button>';
+    }).join('');
+    const head = '<div class="bd-head"><h3>龙虎榜 · ' + labels[metric] + '</h3>' +
+      '<button class="bd-q" type="button" data-bd-q="bb:net" aria-label="龙虎榜口径说明">?</button></div>';
+    const tabsBlock = '<div class="bd-mftabs" role="tablist">' + tabs + '</div>';
+    if (!day || !day.rows || !day.rows.length) {
+      return '<section class="bd-card">' + head + tabsBlock +
+        '<div class="bd-empty"><b>' + date + ' 暂无龙虎榜</b>龙虎榜由交易所在收盘后公布，可用「上一日 / 下一日」查看其它交易日。</div></section>';
+    }
+    const field = metric;
     const rows = day.rows.slice().sort(function (a, b) { return (b[field] || 0) - (a[field] || 0); });
     const top = rows.slice(0, 10);
     const sum = field === 'net' ? day.totalNet : Math.round(rows.reduce(function (n, r) { return n + (r[field] || 0); }, 0) * 100) / 100;
     const max = Math.max.apply(null, top.map(function (r) { return Math.abs(r[field] || 0); }).concat([0.01]));
-
     const totalLabel = field === 'net' ? '全市场龙虎榜净买入合计' : (field === 'buy' ? '龙虎榜买入额合计' : '龙虎榜卖出额合计');
     const list = top.map(function (row, i) {
       const v = row[field] || 0;
@@ -1695,17 +1699,34 @@
         '<span class="mf-rank">' + String(i + 1).padStart(2, '0') + '</span>' +
         '<span class="mf-name">' + esc(row.name) + '</span>' +
         '<span class="mf-track"><span class="mf-bar" style="--w:' + width + '%"></span></span>' +
-        '<span class="mf-val">' + valueText + '<span class="mf-chg ' + (row.change >= 0 ? 'up' : 'down') + '">' + (row.change > 0 ? '+' : '') + row.change.toFixed(2) + '%</span></span>' +
-        '</li>';
+        '<span class="mf-val">' + valueText + '<span class="mf-chg ' + (row.change >= 0 ? 'up' : 'down') + '">' + (row.change > 0 ? '+' : '') + row.change.toFixed(2) + '%</span></span></li>';
     }).join('');
+    return '<section class="bd-card">' + head +
+      '<div class="bd-total"><span>' + totalLabel + '</span><strong>' + ((field === 'net' && sum > 0) ? '+' : '') + sum.toFixed(2) + ' 亿元</strong></div>' +
+      tabsBlock + '<ol class="mf-list bd-mflist">' + list + '</ol></section>';
+  }
 
-    content.innerHTML =
-      '<div class="mf-total"><span>' + totalLabel + '</span><strong>' + ((field === 'net' && sum > 0) ? '+' : '') + sum.toFixed(2) + ' 亿元</strong></div>' +
-      '<section class="card mf-card" aria-label="龙虎榜' + labels[field] + '前 10">' +
-      '<div class="mf-card-head"><h2>龙虎榜' + labels[field] + '前 10</h2><span class="note">' + date + '</span></div>' +
-      '<ol class="mf-list">' + list + '</ol>' +
-      '<p class="mf-foot">龙虎榜按个股去重；净买入 = 买入额 − 卖出额，单位亿元；合计为负表示席位整体净卖出；右侧为当日涨跌幅。</p>' +
-      '</section>';
+  function renderBd(date) {
+    const flow = document.getElementById('bdFlow');
+    if (!flow) return;
+    const dim = store.get('bdDim') || 'stock';
+    const day = (BD.byDate || {})[date] || {};
+    const pack = day[dim] || {};
+    document.querySelectorAll('[data-bd-dim]').forEach(function (b) {
+      b.setAttribute('aria-selected', String(b.dataset.bdDim === dim));
+    });
+    const metrics = BD_METRICS[dim] || [];
+    flow.innerHTML = metrics.map(function (m) {
+      return bdMetricCard(m, dim, pack[m.key] || []);
+    }).join('') + mfCard(date);
+  }
+
+  function renderMf() {
+    const idx = store.get('mfIndex');
+    const date = MF_DATES[idx];
+    const dateEl = document.getElementById('mfDate');
+    if (dateEl) dateEl.textContent = date;
+    renderBd(date);
   }
 
   /* ---------------- 连板梯队 ---------------- */
@@ -1932,7 +1953,16 @@
   document.addEventListener('click', function (event) {
     const bdQ = event.target.closest('[data-bd-q]');
     if (bdQ) {
-      const metric = (BD.metrics || []).filter(function (m) { return m.key === bdQ.dataset.bdQ; })[0];
+      const key = bdQ.dataset.bdQ || '';
+      const dim = key.split(':')[0];
+      const mkey = key.split(':')[1];
+      if (dim === 'bb') {
+        UI.openSheet('龙虎榜 · 口径说明',
+          '<p class="sheet-copy">龙虎榜由交易所在收盘后公布，按个股去重后统计买入额、卖出额与净买入（买入额 − 卖出额），单位亿元；合计为负表示席位整体净卖出，右侧为当日涨跌幅。</p>' +
+          '<div class="sheet-actions"><button class="btn ghost" type="button" data-close-sheet>知道了</button></div>');
+        return;
+      }
+      const metric = (BD_METRICS[dim] || []).filter(function (m) { return m.key === mkey; })[0];
       if (metric) {
         UI.openSheet(metric.title + ' · 口径说明',
           '<p class="sheet-copy">' + esc(metric.desc) + '</p>' +
@@ -1940,6 +1970,9 @@
       }
       return;
     }
+
+    const dimBtn = event.target.closest('[data-bd-dim]');
+    if (dimBtn) { store.set({ bdDim: dimBtn.dataset.bdDim }); renderMf(); return; }
 
     const metricTab = event.target.closest('[data-mf-metric]');
     if (metricTab) { store.set({ mfMetric: metricTab.dataset.mfMetric }); renderMf(); return; }

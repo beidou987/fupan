@@ -875,10 +875,28 @@ def build(dates, raw):
     # 顺序与复盘盒子大数据页一致：dde → 主力净流入 → 进攻强度 → 增量资金 → 涨停封单总额 → 接力人气
     hot_rank = load_opt("hot-rank.json")
     flow = load_opt("concept-flow.json") or {}
-    flow_date = flow.get("date") or ""
-    flow_rows = flow.get("rows") or []
-    if not (flow_date and flow_date in dates and flow_rows):
-        flow_date, flow_rows = "", []
+    sflow = load_opt("stock-flow.json") or {}
+
+    def pick_flow(snap):
+        """资金流页面只有当天快照：按抓取时点判断它对应哪个交易日。"""
+        rows = [r for r in (snap.get("rows") or []) if r]
+        fdate = str(snap.get("date") or "")[:10]
+        if not rows or not fdate or not dates:
+            return "", []
+        if fdate in dates:
+            return fdate, rows
+        stamp = str(snap.get("fetchedAt") or "")
+        try:
+            mins = int(stamp[11:13]) * 60 + int(stamp[14:16])
+        except (ValueError, IndexError):
+            return "", []
+        # 盘前抓到的仍是上一交易日收盘数据，归到最新交易日
+        if mins < 9 * 60 + 30 and dates[-1] < fdate:
+            return dates[-1], rows
+        return "", []
+
+    flow_date, flow_rows = pick_flow(flow)
+    sflow_date, sflow_rows = pick_flow(sflow)
     BIGDATA_METRICS = [
         {"key": "dde", "title": "dde 大单净额", "unit": "亿元", "available": False,
          "why": "需要概念级大单资金流：东财 push2 在沙箱与 GitHub Actions 均返回 502，"
@@ -903,11 +921,29 @@ def build(dates, raw):
          "desc": "某概念中所有成分股人气排名的平均值，可能反映参与接力的情绪。"
                  "本页口径：以该概念当日涨停股为样本，取同花顺热度榜热度值求平均；热度榜只有当日快照。"},
     ]
-    bigdata = {"dates": [], "metrics": BIGDATA_METRICS, "byDate": {}, "flowDate": flow_date}
+    STOCK_METRICS = [
+        {"key": "dde", "title": "dde 大单净额", "unit": "亿元", "available": False,
+         "why": "个股大单净额要拆超大单/大单：东财 push2 在沙箱与 GitHub Actions 均 502，"
+                "同花顺个股资金流只给净额不拆档，雪球/腾讯/新浪/iFinD 均无此口径。不给数值，避免估算代替真值。",
+         "desc": "该股当日大单资金净额，用来判断大资金是净买还是净卖。复盘盒子该指标口径未公开，本页暂无可用数据源。"},
+        {"key": "mainflow", "title": "主力净流入", "unit": "亿元", "available": bool(sflow_rows),
+         "why": "本次运行未取到同花顺个股资金流（抓取失败或当日尚未收盘），下次运行补全。",
+         "desc": "单只股票当日资金净额（流入 − 流出），全部委托口径，不是「大单」口径；"
+                 "取自同花顺个股资金流当日快照，只有当日有效，历史交易日没有可比数据。"},
+        {"key": "attack", "title": "进攻强度", "unit": "%", "available": True,
+         "desc": "自建口径：封单额 ÷ 成交额 × 100，衡量该股封板资金相对当日换手的坚决程度，不是复盘盒子原值。"},
+        {"key": "inflow", "title": "增量资金", "unit": "%", "available": True,
+         "desc": "当日成交额相对于上一交易日的增长情况，可能反映交易活跃度的变化。"
+                 "本页口径：当日涨停股逐只比较上一交易日成交额，剔除当日成交额不足 1 亿元的标的（新股、微盘会把倍数放大到失真）。"},
+        {"key": "fund", "title": "涨停封单总额", "unit": "亿元", "available": True,
+         "desc": "该股当日涨停封单金额，封单越大说明承接越坚决，取自同花顺涨停池封单额字段。"},
+        {"key": "hot", "title": "接力人气", "unit": "万热度", "available": True,
+         "desc": "该股在同花顺热度榜的热度值，越高说明当日关注度越高；热度榜只有当日快照。"},
+    ]
+    bigdata = {"dates": [], "metrics": BIGDATA_METRICS, "stockMetrics": STOCK_METRICS,
+               "byDate": {}, "flowDate": flow_date, "stockFlowDate": sflow_date}
     for day in dates:
         blocks = ths_blocks_raw.get(day) or []
-        if not blocks:
-            continue
         limit_map = {x.get("code"): x for x in ((ths_pools_raw.get(day) or {}).get("list") or [])}
         prev = dates[dates.index(day) - 1] if dates.index(day) > 0 else ""
         hot_day = hot_rank.get(day) or {}
@@ -945,11 +981,52 @@ def build(dates, raw):
                 rec.setdefault("mainflow", []).append(
                     {"name": (r.get("name") or "").strip(),
                      "sub": "%d 只成分股" % int(r.get("n") or 0), "value": net})
+        # ---- 个股维度：复盘盒子榜单展示的是单只股票
+        srec = {m["key"]: [] for m in STOCK_METRICS if m["available"]}
+        for x in ((ths_pools_raw.get(day) or {}).get("list") or []):
+            code, nm = x.get("code"), (x.get("name") or "").strip()
+            if not code or not nm:
+                continue
+            fund = float(x.get("order_amount") or 0)
+            amt_now = float(((stock_series.get(code) or {}).get(day) or {}).get("amount") or 0)
+            amt_prev = float(((stock_series.get(code) or {}).get(prev) or {}).get("amount") or 0) if prev else 0
+            sub = "%s · %s" % (code, x.get("hybk") or "涨停")
+            if fund > 0:
+                srec["fund"].append({"name": nm, "sub": sub, "value": round(fund / 1e8, 2)})
+            fmv = float(x.get("currency_value") or 0)
+            if fund > 0 and fmv > 0:
+                # 封单额占流通市值比例：涨停股成交额常被一字板压到极小，
+                # 用成交额做分母会放大到几千 %，改用流通市值才可比
+                srec["attack"].append({"name": nm, "sub": sub,
+                                       "value": round(fund / fmv * 100, 2)})
+            if amt_prev > 0 and amt_now >= 1e8:
+                srec["inflow"].append({"name": nm, "sub": sub,
+                                       "value": round((amt_now / amt_prev - 1) * 100, 2)})
+            rate = float((hot_day.get(code) or {}).get("rate") or 0)
+            if rate > 0:
+                srec["hot"].append({"name": nm, "sub": sub, "value": round(rate / 1e4, 2)})
+        if day == sflow_date:
+            for r in sflow_rows:
+                try:
+                    net = round(float(r.get("net")), 2)
+                except (TypeError, ValueError):
+                    continue
+                nm = (r.get("name") or "").strip()
+                if not nm:
+                    continue
+                srec.setdefault("mainflow", []).append(
+                    {"name": nm, "sub": "%s · %s" % (r.get("code") or "", r.get("chg") or ""),
+                     "value": net})
+
         out = {}
         for key, rows in rec.items():
             rows.sort(key=lambda x: -x["value"])
             out[key] = rows[:10]
-        bigdata["byDate"][day] = out
+        sout = {}
+        for key, rows in srec.items():
+            rows.sort(key=lambda x: -x["value"])
+            sout[key] = rows[:10]
+        bigdata["byDate"][day] = {"concept": out, "stock": sout}
         bigdata["dates"].append(day)
 
     now = datetime.now(CST)
