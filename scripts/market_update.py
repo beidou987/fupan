@@ -899,9 +899,7 @@ def build(dates, raw):
     sflow_date, sflow_rows = pick_flow(sflow)
     BIGDATA_METRICS = [
         {"key": "dde", "title": "dde 大单净额", "unit": "亿元", "available": False,
-         "why": "需要概念级大单资金流：东财 push2 在沙箱与 GitHub Actions 均返回 502，"
-                "同花顺概念资金流接口 401（页面可读但不拆大单），雪球/腾讯/新浪/iFinD 均无此口径。"
-                "不给数值，避免估算代替真值。",
+         "why": "东财 push2（沙箱与 Actions 均 502）、同花顺（返回 401 且不拆大单）、雪球、腾讯、新浪均无此口径，点 ? 看已试过的源。",
          "desc": "概念内成分股的大单资金净额合计，用于判断大资金是净买还是净卖。"
                  "复盘盒子该指标口径未公开（同花顺个股「DDE 大单净额」为超大单+大单），本页暂无可用数据源。"},
         {"key": "mainflow", "title": "主力净流入", "unit": "亿元", "available": bool(flow_rows),
@@ -923,8 +921,7 @@ def build(dates, raw):
     ]
     STOCK_METRICS = [
         {"key": "dde", "title": "dde 大单净额", "unit": "亿元", "available": False,
-         "why": "个股大单净额要拆超大单/大单：东财 push2 在沙箱与 GitHub Actions 均 502，"
-                "同花顺个股资金流只给净额不拆档，雪球/腾讯/新浪/iFinD 均无此口径。不给数值，避免估算代替真值。",
+         "why": "东财 push2（沙箱与 Actions 均 502）、同花顺（只给净额不拆大单）、雪球、腾讯、新浪均无此口径，点 ? 看已试过的源。",
          "desc": "该股当日大单资金净额，用来判断大资金是净买还是净卖。复盘盒子该指标口径未公开，本页暂无可用数据源。"},
         {"key": "mainflow", "title": "主力净流入", "unit": "亿元", "available": bool(sflow_rows),
          "why": "本次运行未取到同花顺个股资金流（抓取失败或当日尚未收盘），下次运行补全。",
