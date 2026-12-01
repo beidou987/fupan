@@ -2207,7 +2207,7 @@
         '<div class="sheet-actions"><button class="btn ghost" type="button" data-close-sheet>知道了</button></div>');
       return;
     }
-    var HS = [];
+    var HS = [0];
     for (var i = 1; i <= 21; i++) HS.push(i);
     var p = T.progress;
     var state = { day: 'ALL' };
@@ -2234,7 +2234,9 @@
             '<em>' + (all ? '还没有该指标信号' : '当日该指标无信号') + '</em></div></section>';
         }
         var th = '<div class="tk-tr tk-thead"><span class="c-stock">股票</span><span class="c-buy">买入</span>' +
-          HS.map(function (n) { return '<span class="c-ret">T+' + n + '</span>'; }).join('') + '</div>';
+          HS.map(function (n) {
+            return '<span class="c-ret"' + (n === 0 ? ' title="买入当日收盘浮动，A股当日不可卖出"' : '') + '>T+' + n + '</span>';
+          }).join('') + '</div>';
         var body = rows.map(function (r) {
           var tag = r.status === 'no_fill' ? '一字板未成交' : (r.status === 'pending' ? '待买入' : (r.status === 'halt' ? '停牌' : ''));
           var cells = HS.map(function (n) {
@@ -2261,8 +2263,10 @@
         var okN = rows.filter(function (r) { return r.status === 'ok'; }).length;
         var mean = '<div class="tk-tr tk-mean"><span class="c-stock"><b>均值</b></span><span class="c-buy"><em>已到期 ' +
           okN + ' 只</em></span>' + avgs + '</div>';
+        var dset = [];
+        rows.forEach(function (r) { if (dset.indexOf(r.d) === -1) dset.push(r.d); });
         return '<section class="tk-sec"><div class="tk-sec-h">' + esc(m.title) + '<em>' + rows.length + ' 只' +
-          (all ? ' · ' + dayList().length + ' 个信号日' : '') + ' · 单位 %</em></div>' +
+          (all ? ' · ' + dset.length + ' 个信号日' : '') + ' · 单位 %</em></div>' +
           '<div class="tk-scroll"><div class="tk-tbl">' + th + body + mean + '</div></div></section>';
       }).join('');
     }
@@ -2279,7 +2283,7 @@
         '<p class="sheet-copy" style="margin-top:10px">共 ' + p.signals + ' 条信号（' + p.stocks + ' 只股票）· 已到期 ' + p.okSignals +
         ' 条 · 一字板买不进 ' + p.noFill + ' 条 · 待买入 ' + p.pending + ' 条</p>' +
         '<div class="tk-days">' + chips + '</div>' + secs(day) +
-        '<p class="field-hint" style="margin-top:12px">默认列全部信号日（早的在上，有收益的在前）；点上方日期只看当天。左右滑动看 T+1 到 T+21，「·」表示还没到期。买入价 = 信号次日开盘价（前复权），收益按买入后第 N 个交易日收盘计算，未扣费；一字板买不进的不计入统计。满 22 个交易日才有 T+21。</p>' +
+        '<p class="field-hint" style="margin-top:12px">默认列全部信号日（早的在上，有收益的在前）；点上方日期只看当天。左右滑动看 T+0 到 T+21，「·」表示还没到期。T+0 是买入当日收盘的浮动收益，A 股当日不能卖出，仅供参考。买入价 = 信号次日开盘价（前复权），收益按买入后第 N 个交易日收盘计算，未扣费；一字板买不进的不计入统计。满 22 个交易日才有 T+21。</p>' +
         '<div class="sheet-actions"><button class="btn ghost" type="button" data-close-sheet>知道了</button></div>' +
       '</div>';
     }
