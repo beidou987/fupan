@@ -429,7 +429,7 @@
   .vip-sub{margin:5px 0 0;font-size:11.5px;color:#b8c0da}
   .vip-btn{height:38px;padding:0 18px;border-radius:999px;background:linear-gradient(160deg,#8b7bff,#5b48d6);color:#fff;font-size:13px;font-weight:600;flex:none;box-shadow:0 6px 14px rgba(91,72,214,.4)}
   .vip-btn.is-vip{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.2);box-shadow:none;color:#e9c46d}
-  .me-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin:16px 0 4px}
+  .me-stats{display:grid;grid-template-columns:1fr;gap:9px;margin:16px 0 4px}
   .me-stat{background:rgba(22,32,58,.72);border:1px solid var(--line);border-radius:12px;padding:12px 6px;text-align:center}
   .me-stat strong{display:block;font-size:20px;font-weight:600;font-variant-numeric:tabular-nums}
   .me-stat span{display:block;font-size:10.5px;color:var(--dim);margin-top:2px}
@@ -2101,7 +2101,6 @@
     const loggedIn = store.get('loggedIn');
     const nickname = store.get('nickname') || '复盘用户';
     const vip = store.get('vip');
-    const hide = store.get('hideStock');
     const c = counts();
 
     const profile = loggedIn
@@ -2109,7 +2108,7 @@
           '<div class="me-avatar" aria-hidden="true">盘</div>' +
           '<div style="min-width:0">' +
             '<h2 class="me-name">' + esc(nickname) + '<span class="badge">已登录</span></h2>' +
-            '<p class="me-sub">演示账号 DEMO-1107 · 已标记 ' + c.marked + ' 个交易日</p>' +
+            '<p class="me-sub">演示账号 DEMO-1107 · 当前会话有效</p>' +
             '<button class="me-logout" type="button" data-me-logout>退出登录</button>' +
           '</div>' +
         '</div>'
@@ -2117,14 +2116,12 @@
           '<span class="me-avatar" aria-hidden="true">盘</span>' +
           '<span style="min-width:0">' +
             '<span class="me-name" style="display:flex">点击登录</span>' +
-            '<span class="me-sub" style="display:block">登录后同步收藏、复盘笔记与会员权益</span>' +
+            '<span class="me-sub" style="display:block">登录后同步收藏与会员权益</span>' +
           '</span>' +
         '</button>';
 
     const menu = [
       { key: 'invite', icon: 'i-ticket', title: '邀请码/兑换码', sub: '参加活动，免费体验', chev: true },
-      { key: 'share', icon: 'i-share', title: 'App分享', chev: true },
-      { key: 'hide', icon: 'i-eye', title: '直播/短视频创作模式', sub: '隐藏个股名称/代码', state: hide ? '已隐藏' : '不隐藏', on: hide },
       { key: 'faq', icon: 'i-info', title: '常见问题', chev: true },
       { key: 'quality', icon: 'i-check', title: '数据完整性', sub: '数据时点、来源与本次缺口', chev: true },
       { key: 'disclaimer', icon: 'i-note', title: '使用声明', chev: true },
@@ -2138,8 +2135,6 @@
       '</section>' +
       '<div class="me-stats">' +
         '<button class="me-stat" type="button" data-me-panel="favorites"><strong class="num">' + c.favorites + '</strong><span>收藏消息</span></button>' +
-        '<button class="me-stat" type="button" data-me-panel="notes"><strong class="num">' + c.notes + '</strong><span>复盘笔记</span></button>' +
-        '<button class="me-stat" type="button" data-me-panel="marked"><strong class="num">' + c.marked + '</strong><span>已标记交易日</span></button>' +
       '</div>' +
       '<ul class="me-menu">' + menu.map(function (item) {
         return '<li><button class="me-row" type="button" data-me-key="' + item.key + '">' +
@@ -2170,7 +2165,6 @@
       '<div class="faq-item"><b>消息面热度与主题标签</b><p>按收盘热度排序，保留题材、概念与个股线索。</p></div>' +
       '<div class="faq-item"><b>题材强度双日对比</b><p>对比前一交易日与当日涨停家数、涨幅与涨跌家数。</p></div>' +
       '<div class="faq-item"><b>龙虎榜 TOP10 与梯队侧标</b><p>龙虎榜净买入 / 买入额 / 卖出额排名、连板梯队与“龙虎”侧标。</p></div>' +
-      '<div class="faq-item"><b>复盘笔记与交易日标记</b><p>记录盘后结论，标记已复盘的交易日（当前会话）。</p></div>' +
       '<div class="sheet-actions"><button class="btn primary" type="button" data-vip-open>' + (store.get('vip') ? '已开通演示会员' : '模拟开通') + '</button>' +
       '<button class="btn ghost" type="button" data-close-sheet>关闭</button></div>');
   }
@@ -2185,19 +2179,11 @@
       '<button class="btn ghost" type="button" data-close-sheet>取消</button></div>');
   }
 
-  function openShare() {
-    UI.openSheet('App 分享',
-      '<p class="sheet-copy">演示环境不调用系统分享或剪贴板，可选中下面这段文字手动复制：</p>' +
-      '<p class="sheet-copy" style="margin-top:12px;padding:12px;border:1px dashed var(--line-strong);border-radius:10px;user-select:all">盘感罗盘 · ' + window.REAL_DATA.dates[0].slice(5) + ' 至 ' + window.REAL_DATA.dates[2].slice(5) + ' 复盘：盘后速览 ' + window.REAL_DATA.briefs.length + ' 条｜主题板块 ' + window.REAL_DATA.sectorRows.length + ' 个｜龙虎榜净买入 TOP10｜涨停梯队 ' + window.REAL_DATA.ladder.groups.reduce(function (n, g) { return n + g.rows.length; }, 0) + ' 只</p>' +
-      '<p class="field-hint">分享内容仅包含历史行情摘要，不含账号或个人持仓。</p>' +
-      '<div class="sheet-actions"><button class="btn ghost" type="button" data-close-sheet>关闭</button></div>');
-  }
-
   function openFaq() {
     UI.openSheet('常见问题',
       '<div class="faq-item"><b>数据是实时的吗？</b><p>不是实时行情。每个交易日收盘后（15:10）自动抓取当日数据并写入站点，页面下次打开即为最新交易日；盘中数据不完整，不做展示。</p></div>' +
       '<div class="faq-item"><b>个股名称为什么是编号？</b><p>本版使用真实个股名称与代码对应的公开行情数据，仅用于历史复盘，不构成投资建议。</p></div>' +
-      '<div class="faq-item"><b>刷新后收藏和笔记去哪了？</b><p>为保护隐私，收藏、笔记与登录状态只保留在当前页面会话，不上传服务器。</p></div>' +
+      '<div class="faq-item"><b>刷新后收藏去哪了？</b><p>为保护隐私，收藏与登录状态只保留在当前页面会话，不上传服务器。</p></div>' +
       '<div class="faq-item"><b>能否用于实盘决策？</b><p>不能。历史数据与排名不构成投资建议，请以交易所与券商正式数据为准。</p></div>' +
       '<div class="sheet-actions"><button class="btn ghost" type="button" data-close-sheet>知道了</button></div>');
   }
@@ -2224,7 +2210,7 @@
     UI.openSheet('关于我们',
       '<p class="sheet-copy">盘感罗盘是一个移动端股票复盘工具，把收盘后的消息面、题材强度、龙虎榜与连板梯队放在同一条复盘链路里。</p>' +
       '<p class="sheet-copy" style="margin-top:10px">当前版本为可安装的 PWA：每个交易日收盘后由服务端定时抓取东方财富指数日线、涨停池、概念板块日线与龙虎榜并写入站点；不采集账号与持仓，不执行交易。</p>' +
-      '<p class="sheet-copy" style="margin-top:10px;color:var(--dim);font-size:12px">设计参考公开截图的版式与信息密度，未复制其品牌标识、文案或资产。</p>' +
+      '<p class="sheet-copy" style="margin-top:10px;color:var(--dim);font-size:12px">版式与信息密度参考公开材料自行设计，未使用任何第三方品牌标识、文案或资产。</p>' +
       '<div class="sheet-actions"><button class="btn ghost" type="button" data-close-sheet>关闭</button></div>');
   }
 
@@ -2316,18 +2302,10 @@
       const key = keyBtn.dataset.meKey;
       if (key === 'vip') openVip();
       else if (key === 'invite') openInvite();
-      else if (key === 'share') openShare();
       else if (key === 'faq') openFaq();
       else if (key === 'disclaimer') openDisclaimer();
       else if (key === 'quality') openQuality();
       else if (key === 'about') openAbout();
-      else if (key === 'hide') {
-        const next = !store.get('hideStock');
-        store.set({ hideStock: next });
-        if (window.APP_RENDER_LADDER) window.APP_RENDER_LADDER();
-        renderMe();
-        UI.toast(next ? '已隐藏个股名称/代码' : '已恢复显示个股名称');
-      }
       return;
     }
 
