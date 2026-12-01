@@ -1758,9 +1758,14 @@
       b.setAttribute('aria-selected', String(b.dataset.bdDim === dim));
     });
     const metrics = BD_METRICS[dim] || [];
-    flow.innerHTML = metrics.map(function (m) {
+    const avail = metrics.filter(function (m) { return m.available; });
+    const unavail = metrics.filter(function (m) { return !m.available; });
+    // 有数据的指标在前，龙虎榜居中，暂无数据源的指标统一排到最后
+    flow.innerHTML = avail.map(function (m) {
       return bdMetricCard(m, dim, pack[m.key] || []);
-    }).join('') + mfCard(date);
+    }).join('') + mfCard(date) + unavail.map(function (m) {
+      return bdMetricCard(m, dim, pack[m.key] || []);
+    }).join('');
   }
 
   function renderMf() {
