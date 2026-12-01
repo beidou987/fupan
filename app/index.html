@@ -2299,7 +2299,19 @@
 
   function openQuality() {
     const D = window.REAL_DATA || {};
-    const gaps = D.gaps || [];
+    // 同类缺口（如逐只个股的「沿用上次快照（代码）」）合并成一条，避免弹层被几十行代码刷屏
+    const rawGaps = D.gaps || [];
+    const gaps = [];
+    const perStock = [];
+    rawGaps.forEach(function (g) {
+      const m = /^部分个股日线沿用上次快照（([^）]+)）$/.exec(g);
+      if (m) { perStock.push(m[1]); return; }
+      if (gaps.indexOf(g) === -1) gaps.push(g);
+    });
+    if (perStock.length) {
+      gaps.push('部分个股日线沿用上次快照（' + perStock.length + ' 只：' + perStock.slice(0, 3).join('、') +
+        (perStock.length > 3 ? ' 等' : '') + '）');
+    }
     const src = (D.sources || []).map(function (s) {
       return '<li><b>' + esc(s.name) + '</b> · ' + esc(s.detail || '') + '</li>';
     }).join('');
