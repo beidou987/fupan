@@ -456,6 +456,37 @@
   .c-ret.is-na{color:rgba(255,255,255,.22)}
   .tk-mean{background:rgba(255,255,255,.03)}
   .tk-mean .c-stock,.tk-mean .c-buy{background:#172135}
+  .c-mcap{width:66px;flex:none;padding:6px 7px;display:flex;flex-direction:column;align-items:flex-end;justify-content:center;gap:1px;border-left:1px solid var(--line);font-variant-numeric:tabular-nums}
+  .c-mcap b{font-size:11px;color:var(--text);font-weight:500}
+  .c-mcap em{font-style:normal;font-size:9.5px;color:var(--dim)}
+  .c-total{width:64px;flex:none;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:600;border-left:1px solid var(--line);font-variant-numeric:tabular-nums}
+  .c-total.is-na{color:rgba(255,255,255,.22);font-weight:400}
+  .tk-thead .c-mcap,.tk-thead .c-total{justify-content:center;align-items:center;font-size:10px;color:var(--dim);font-weight:400}
+  .tk-mean .c-mcap,.tk-mean .c-total{background:#172135}
+  /* 洞察分析 */
+  .ins-block{margin-top:16px}
+  .ins-block>h4{margin:0 0 8px;font-size:12.5px;font-weight:600;color:var(--text);display:flex;align-items:baseline;gap:6px}
+  .ins-block>h4 em{font-style:normal;font-size:10.5px;color:var(--dim);font-weight:400}
+  .ins-item{border-left:2px solid rgba(255,255,255,.2);background:rgba(255,255,255,.025);border-radius:0 8px 8px 0;padding:8px 10px;margin-bottom:7px;font-size:12px;line-height:1.65;color:var(--muted)}
+  .ins-item b{display:block;font-size:10.5px;color:var(--dim);font-weight:600;margin-bottom:2px;letter-spacing:.3px}
+  .ins-item.up{border-color:rgba(255,122,99,.55)}
+  .ins-item.down{border-color:rgba(61,220,154,.55)}
+  .ins-pick{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line);font-size:11.5px}
+  .ins-pick .ip-name{flex:none;width:96px;display:flex;flex-direction:column;gap:1px}
+  .ins-pick .ip-name b{font-size:12px;font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ins-pick .ip-name em{font-style:normal;font-size:9.5px;color:var(--dim)}
+  .ins-pick .ip-meta{flex:none;width:118px;color:var(--muted);font-variant-numeric:tabular-nums}
+  .ins-pick .ip-hit{flex:1;color:#cfc6ff;font-size:10.5px;text-align:right}
+  .ins-tbl{width:100%;border-collapse:collapse;font-size:11px;font-variant-numeric:tabular-nums}
+  .ins-tbl th,.ins-tbl td{border-bottom:1px solid var(--line);padding:6px 5px;text-align:right;white-space:nowrap}
+  .ins-tbl th:first-child,.ins-tbl td:first-child{text-align:left;color:var(--muted)}
+  .ins-tbl thead th{color:var(--dim);font-weight:500;font-size:10px}
+  .ins-tbl td b{display:block;font-weight:600}
+  .ins-tbl td em{font-style:normal;font-size:9.5px;color:var(--dim)}
+  .ins-pick .ip-hit.up{color:#ff7a63}
+  .ins-pick .ip-hit.down{color:#3ddc9a}
+  .ins-pick .ip-meta{line-height:1.45}
+  .tk-ins-btn{color:#cfc6ff;border-color:rgba(139,123,255,.45)}
   .tk-mean .c-stock b{font-size:10.5px;color:var(--muted);font-weight:600}
   .tk-mean .c-ret{font-weight:600}
   .me-logout{margin-top:8px;font-size:11.5px;color:var(--accent-2);min-height:28px}
@@ -2210,7 +2241,7 @@
     var HS = [0];
     for (var i = 1; i <= 21; i++) HS.push(i);
     var p = T.progress;
-    var state = { day: 'ALL' };
+    var state = { day: 'INSIGHT' };
     function fmt(v) { return (v > 0 ? '+' : '') + Number(v).toFixed(2); }
     function clsOf(v) { return v > 0 ? 'up' : (v < 0 ? 'down' : 'flat'); }
     function dayList() {
@@ -2234,6 +2265,7 @@
             '<em>' + (all ? '还没有该指标信号' : '当日该指标无信号') + '</em></div></section>';
         }
         var th = '<div class="tk-tr tk-thead"><span class="c-stock">股票</span><span class="c-buy">买入</span>' +
+          '<span class="c-mcap">流通市值</span><span class="c-total">总盈利</span>' +
           HS.map(function (n) {
             return '<span class="c-ret"' + (n === 0 ? ' title="买入当日收盘浮动，A股当日不可卖出"' : '') + '>T+' + n + '</span>';
           }).join('') + '</div>';
@@ -2246,10 +2278,18 @@
           }).join('');
           var sub = all ? (r.d.slice(5) + ' ' + r.code) : r.code;
           var buySub = (r.entryDate ? r.entryDate.slice(5) : '待定') + (tag ? ' ' + tag : '');
+          var mc = r.mcap == null
+            ? '<span class="c-mcap"><b>—</b><em>亿</em></span>'
+            : '<span class="c-mcap"><b>' + (r.mcap >= 1000 ? (r.mcap / 10000).toFixed(1) + '万亿' : Number(r.mcap).toFixed(1)) +
+              '</b><em>' + (r.mcap >= 1000 ? '' : '亿') + '</em></span>';
+          var tot = r.totalRet == null
+            ? '<span class="c-total is-na">·</span>'
+            : '<span class="c-total ' + clsOf(r.totalRet) + '">' + fmt(r.totalRet) + '<em style="font-size:9px;color:var(--dim);margin-left:2px">T+' +
+              (r.totalDays == null ? '' : r.totalDays) + '</em></span>';
           return '<div class="tk-tr"><span class="c-stock"><i>' + r.rank + '</i><b>' + esc(r.name) + '</b><em title="' + sub + '">' +
             sub + '</em></span>' +
             '<span class="c-buy"><b>' + (r.entry == null ? '—' : Number(r.entry).toFixed(2)) + '</b><em>' +
-            buySub + '</em></span>' + cells + '</div>';
+            buySub + '</em></span>' + mc + tot + cells + '</div>';
         }).join('');
         var avgs = HS.map(function (n) {
           var vals = [];
@@ -2261,8 +2301,17 @@
           return '<span class="c-ret ' + clsOf(a) + '">' + fmt(a) + '</span>';
         }).join('');
         var okN = rows.filter(function (r) { return r.status === 'ok'; }).length;
+        var mcVals = rows.map(function (r) { return r.mcap; }).filter(function (v) { return v != null; });
+        var mcAvg = mcVals.length
+          ? '<span class="c-mcap"><b>' + (mcVals.reduce(function (x, y) { return x + y; }, 0) / mcVals.length).toFixed(1) + '</b><em>亿</em></span>'
+          : '<span class="c-mcap"><b>—</b><em>亿</em></span>';
+        var totVals = rows.map(function (r) { return r.totalRet; }).filter(function (v) { return v != null; });
+        var totAvg = totVals.length
+          ? '<span class="c-total ' + clsOf(totVals.reduce(function (x, y) { return x + y; }, 0) / totVals.length) + '">' +
+            fmt(totVals.reduce(function (x, y) { return x + y; }, 0) / totVals.length) + '</span>'
+          : '<span class="c-total is-na">·</span>';
         var mean = '<div class="tk-tr tk-mean"><span class="c-stock"><b>均值</b></span><span class="c-buy"><em>已到期 ' +
-          okN + ' 只</em></span>' + avgs + '</div>';
+          okN + ' 只</em></span>' + mcAvg + totAvg + avgs + '</div>';
         var dset = [];
         rows.forEach(function (r) { if (dset.indexOf(r.d) === -1) dset.push(r.d); });
         return '<section class="tk-sec"><div class="tk-sec-h">' + esc(m.title) + '<em>' + rows.length + ' 只' +
@@ -2270,10 +2319,85 @@
           '<div class="tk-scroll"><div class="tk-tbl">' + th + body + mean + '</div></div></section>';
       }).join('');
     }
+    var INS_LABEL = { horizon: '买多久', metric: '看哪个指标', rank: '排第几名', mcap: '多大市值', overlap: '多榜重叠', entry: '什么时候买' };
+    function mtitle(key) {
+      for (var i = 0; i < T.metrics.length; i++) { if (T.metrics[i].key === key) return T.metrics[i].title; }
+      return key;
+    }
+    function insCell(a) {
+      if (!a) return '<td>—</td>';
+      return '<td><b class="' + clsOf(a.avg) + '">' + fmt(a.avg) + '</b><em>' + a.win + '% · n' + a.n + '</em></td>';
+    }
+    function insTable(title, note, labels, blockMap) {
+      var hs = Object.keys(T.insight.byHorizon).sort(function (a, b) { return Number(a) - Number(b); });
+      var html = '<div class="ins-block"><h4>' + esc(title) + (note ? '<em>' + esc(note) + '</em>' : '') +
+        '</h4><table class="ins-tbl"><thead><tr><th></th>' +
+        hs.map(function (h) { return '<th>T+' + h + '</th>'; }).join('') + '</tr></thead><tbody>';
+      labels.forEach(function (it) {
+        var blk = blockMap[it.key] || {};
+        html += '<tr><td>' + esc(it.label) + '</td>';
+        hs.forEach(function (h) { html += insCell(blk[h]); });
+        html += '</tr>';
+      });
+      return html + '</tbody></table></div>';
+    }
+    function insightHtml() {
+      var I = T.insight;
+      if (!I || !I.sample) return '<p class="sheet-copy">还没有可分析的信号。</p>';
+      var S = I.sample;
+      var best = I.best || {};
+      var html = '';
+      html += '<div class="tk-prog"><b>' + S.signals + '</b> 条信号<span>已到期 ' + S.ok + ' 条 · 最新可算 T+' +
+        S.maxHorizon + '</span></div>';
+      html += '<p class="sheet-copy" style="margin-top:8px">' + S.days + ' 个信号日 · ' + S.stocks +
+        ' 只股票；费用按双边 ' + T.fee + '% 计（净值列）</p>';
+      html += '<div class="ins-block"><h4>统计发现</h4>';
+      (I.conclusion || []).forEach(function (c) {
+        html += '<div class="ins-item ' + (c.tone || 'flat') + '"><b>' + (INS_LABEL[c.key] || c.key) +
+          '</b><span>' + esc(c.text) + '</span></div>';
+      });
+      html += '</div>';
+      if ((I.picks || []).length) {
+        html += '<div class="ins-block"><h4>下一交易日候选<em>按上面的最优组合筛出</em></h4>';
+        I.picks.forEach(function (p) {
+          html += '<div class="ins-pick"><span class="ip-name"><b>' + esc(p.name) + '</b><em>' + p.code + '</em></span>' +
+            '<span class="ip-meta">' + esc(mtitle(p.m)) + ' ' + p.rank + ' 名<br>' +
+            (p.mcap == null ? '市值 —' : '市值 ' + Number(p.mcap).toFixed(1) + ' 亿') + '</span>' +
+            '<span class="ip-hit">' + esc(p.hit || '') + '</span></div>';
+        });
+        html += '<p class="field-hint">' + String(S.latestDay || '').slice(5) + ' 收盘榜单，次日开盘价买入；同组合历史均值 ' +
+          (best.metricAvg == null ? '—' : fmt(best.metricAvg) + '%') + '（n=' + (best.metricN || 0) +
+          '）。样本还小，只作观察名单。</p></div>';
+      }
+      if ((I.holding || []).length) {
+        html += '<div class="ins-block"><h4>已买入 · 按最优持有期还没到卖点<em>T+' + best.horizon + '</em></h4>';
+        I.holding.forEach(function (h) {
+          html += '<div class="ins-pick"><span class="ip-name"><b>' + esc(h.name) + '</b><em>' + h.code + '</em></span>' +
+            '<span class="ip-meta">' + String(h.entryDate || '').slice(5) + ' @ ' +
+            (h.entry == null ? '—' : Number(h.entry).toFixed(2)) + '<br>已持 ' + h.totalDays + ' 天 · 还差 ' + h.left +
+            ' 天</span><span class="ip-hit ' + clsOf(h.totalRet == null ? 0 : h.totalRet) + '">' +
+            (h.totalRet == null ? '—' : fmt(h.totalRet)) + '</span></div>';
+        });
+        html += '<p class="field-hint">「还差 N 天」按统计最优持有期算，不构成买卖建议；一字板买不进的不在此列。</p></div>';
+      }
+      html += insTable('指标 × 持有期', '均值 / 胜率 · 样本',
+        T.metrics.map(function (m) { return { key: m.key, label: m.title }; }), I.byMetric);
+      html += insTable('名次区间 × 持有期', '',
+        T.buckets.map(function (b) { return { key: b.key, label: b.key + ' 名' }; }), I.byRank);
+      html += insTable('流通市值 × 持有期', '',
+        (T.mcapBands || []).map(function (b) { return { key: b.key, label: b.key }; }), I.byMcap);
+      if (I.warn) html += '<p class="field-hint" style="margin-top:12px">' + esc(I.warn) + '</p>';
+      html += '<p class="field-hint" style="margin-top:8px">口径：信号次日开盘价买入（前复权），第 N 个交易日收盘卖出；' +
+        '一字板视为买不进；只统计已到期样本，随时间累积才会出现 T+3 以上的结论。</p>';
+      return html;
+    }
     function render() {
       var day = currentDay();
+      if (day === 'INSIGHT') return insightHtml();
       var pct = Math.min(p.signalDays / p.targetDays * 100, 100);
-      var chips = '<button class="tk-day' + (day === 'ALL' ? ' is-on' : '') + '" type="button" data-tk-day="ALL">全部</button>' +
+      var chips = '<button class="tk-day tk-ins-btn' + (day === 'INSIGHT' ? ' is-on' : '') +
+        '" type="button" data-tk-day="INSIGHT">洞察分析</button>' +
+        '<button class="tk-day' + (day === 'ALL' ? ' is-on' : '') + '" type="button" data-tk-day="ALL">全部</button>' +
         dayList().map(function (d) {
           return '<button class="tk-day' + (d === day ? ' is-on' : '') + '" type="button" data-tk-day="' + d + '">' + d.slice(5) + '</button>';
         }).join('');
@@ -2283,7 +2407,7 @@
         '<p class="sheet-copy" style="margin-top:10px">共 ' + p.signals + ' 条信号（' + p.stocks + ' 只股票）· 已到期 ' + p.okSignals +
         ' 条 · 一字板买不进 ' + p.noFill + ' 条 · 待买入 ' + p.pending + ' 条</p>' +
         '<div class="tk-days">' + chips + '</div>' + secs(day) +
-        '<p class="field-hint" style="margin-top:12px">默认列全部信号日（早的在上，有收益的在前）；点上方日期只看当天。左右滑动看 T+0 到 T+21，「·」表示还没到期。T+0 是买入当日收盘的浮动收益，A 股当日不能卖出，仅供参考。买入价 = 信号次日开盘价（前复权），收益按买入后第 N 个交易日收盘计算，未扣费；一字板买不进的不计入统计。满 22 个交易日才有 T+21。</p>' +
+        '<p class="field-hint" style="margin-top:12px">默认列全部信号日（早的在上，有收益的在前）；点上方日期只看当天。左右滑动看 T+0 到 T+21，「·」表示还没到期。流通市值取自腾讯快照（亿元），总盈利是买入价到最新收盘的累计收益（后面小字是已持有的交易日数）。T+0 是买入当日收盘的浮动收益，A 股当日不能卖出，仅供参考。买入价 = 信号次日开盘价（前复权），收益按买入后第 N 个交易日收盘计算，未扣费；一字板买不进的不计入统计。满 22 个交易日才有 T+21。</p>' +
         '<div class="sheet-actions"><button class="btn ghost" type="button" data-close-sheet>知道了</button></div>' +
       '</div>';
     }

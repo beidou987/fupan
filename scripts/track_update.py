@@ -8,17 +8,19 @@
 - 买入日 B = D 之后第一个交易日；买入价 = B 开盘价（前复权）
 - T+N   = B 之后第 N 个交易日收盘卖出（N=0 即 B 日收盘；A 股 T+1，当日不可卖，仅作浮动参考）
 - 收益   = 收盘 / 开盘 - 1；另给扣除双边 0.12% 的净收益
+- 总盈利 = 买入价 → 最新交易日收盘的累计收益（即已能算到的最后一个 T+N）
+- 流通市值 = 腾讯快照字段 44（亿元）；取不到时用 app/data.json 的涨停快照补齐
 - 剔除   = B 日一字板（开盘=最高=最低）视为买不进，记 no_fill；B 日无数据记 pending
 
 产出
 ----
 - data/raw/track-daily.json  ：日线缓存 {code: {date: {open, high, low, close}}}，保留最近 90 个交易日
-- app/data-track.json / app/data-track.js ：前端可用的信号、统计与进度
+- app/data-track.json / app/data-track.js ：前端可用的信号、统计、洞察与进度
 
 用法
 ----
 python3 scripts/track_update.py            # 增量更新（读 app/data.json + 已有缓存）
-python3 scripts/track_update.py --offline  # 只用缓存重算，不联网
+python3 scripts/track_update.py --offline  # 只用缓存重算，不联网（市值沿用上次落盘值）
 """
 import json
 import os
@@ -33,9 +35,11 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP = os.path.join(ROOT, "app")
 RAW = os.path.join(ROOT, "data", "raw")
 CACHE = os.path.join(RAW, "track-daily.json")
+MCAP_CACHE = os.path.join(RAW, "track-mcap.json")
 
 METRICS = ["mainflow", "attack", "inflow", "fund", "hot"]
 BUCKETS = [("1-3", 1, 3), ("4-6", 4, 6), ("7-10", 7, 10)]
+MCAP_BANDS = [("<50亿", 0, 50), ("50-100亿", 50, 100), ("100-300亿", 100, 300), (">300亿", 300, 1e9)]
 HORIZONS = [0, 1, 2, 3, 5, 10, 15, 21]
 KEEP_DAYS = 90
 FEE = 0.12  # 双边费用（%）
@@ -144,6 +148,42 @@ def fetch_many(codes, cache):
     return fetched, failed
 
 
+def qq_sym(code):
+    return sym_of(code)
+
+
+def fetch_mcap(codes, hint):
+    """流通市值（亿元）：腾讯快照字段 44 优先，缺失用 data.json 涨停快照兜底。"""
+    out = {}
+    for c in codes:
+        v = (hint.get(c) or {}).get("floatMv")
+        if v:
+            out[c] = round(float(v), 1)
+    todo = [c for c in codes if c not in out and qq_sym(c)]
+    for i in range(0, len(todo), 40):
+        batch = todo[i:i + 40]
+        try:
+            r = requests.get("https://qt.gtimg.cn/q=" + ",".join(qq_sym(c) for c in batch),
+                             timeout=8, headers=UA)
+            r.encoding = "gbk"
+            for line in r.text.split(";"):
+                if '="' not in line:
+                    continue
+                body = line.split('="', 1)[1].strip().strip('"')
+                f = body.split("~")
+                if len(f) < 46:
+                    continue
+                code = f[2]
+                if code in batch and f[44]:
+                    try:
+                        out[code] = round(float(f[44]), 1)
+                    except ValueError:
+                        pass
+        except Exception:  # noqa: BLE001
+            continue
+    return out
+
+
 def collect_signals(data):
     """从 app/data.json 的 bigdata.byDate 里取个股维度各指标 Top10。"""
     sig = []
@@ -166,26 +206,24 @@ def collect_signals(data):
     return sig
 
 
-def latest_market_day(data):
-    dates = data.get("dates") or []
-    return dates[-1] if dates else ""
-
-
 def compute(sig, bars, today, now_hm):
-    """算一条信号的买入价与各持有期收益。"""
+    """算一条信号的买入价、各持有期收益与「总盈利」（买入 → 最新收盘）。"""
     s = bars or {}
     dates = sorted(s)
     after = [d for d in dates if d > sig["d"]]
     if not after:
-        return {"status": "pending", "entryDate": "", "entry": None, "rets": {}}
+        return {"status": "pending", "entryDate": "", "entry": None, "rets": {},
+                "totalRet": None, "totalDays": None, "lastDate": ""}
     b = after[0]
     # 当日未收盘时不算作已买入
     if b == today and now_hm < "15:05":
-        return {"status": "pending", "entryDate": "", "entry": None, "rets": {}}
+        return {"status": "pending", "entryDate": "", "entry": None, "rets": {},
+                "totalRet": None, "totalDays": None, "lastDate": ""}
     row = s[b]
     entry = row["open"]
     if entry <= 0:
-        return {"status": "halt", "entryDate": b, "entry": None, "rets": {}}
+        return {"status": "halt", "entryDate": b, "entry": None, "rets": {},
+                "totalRet": None, "totalDays": None, "lastDate": ""}
     one_word = abs(row["high"] - row["low"]) < 1e-9 and abs(row["open"] - row["close"]) < 1e-9
     idx = dates.index(b)
     rets = {}
@@ -194,27 +232,31 @@ def compute(sig, bars, today, now_hm):
         if j < len(dates):
             rets[str(n)] = round((s[dates[j]]["close"] / entry - 1) * 100, 2)
     status = "no_fill" if one_word else "ok"
-    return {"status": status, "entryDate": b, "entry": round(entry, 2), "rets": rets}
+    last_n = max(int(k) for k in rets) if rets else None
+    total = rets.get(str(last_n)) if last_n is not None else None
+    return {
+        "status": status, "entryDate": b, "entry": round(entry, 2), "rets": rets,
+        "totalRet": total, "totalDays": last_n,
+        "lastDate": dates[idx + last_n] if last_n is not None else "",
+    }
 
 
-def agg(rows, horizon):
-    vals = []
-    for r in rows:
-        if r["status"] != "ok":
-            continue
-        v = r["rets"].get(str(horizon))
-        if v is None:
-            continue
-        vals.append(v)
+def agg_vals(vals):
     if not vals:
         return None
-    vals.sort()
+    vals = sorted(vals)
     n = len(vals)
     mid = vals[n // 2] if n % 2 else (vals[n // 2 - 1] + vals[n // 2]) / 2
     win = sum(1 for v in vals if v > 0) / n * 100
     avg = sum(vals) / n
     return {"n": n, "avg": round(avg, 2), "median": round(mid, 2),
             "win": round(win, 1), "net": round(avg - FEE, 2)}
+
+
+def agg(rows, horizon):
+    vals = [r["rets"][str(horizon)] for r in rows
+            if r["status"] == "ok" and r["rets"].get(str(horizon)) is not None]
+    return agg_vals(vals)
 
 
 def stats_block(signals, dedup=False):
@@ -243,6 +285,249 @@ def stats_block(signals, dedup=False):
     return out
 
 
+def band_of(mcap):
+    if mcap is None:
+        return None
+    for name, lo, hi in MCAP_BANDS:
+        if lo <= mcap < hi:
+            return name
+    return None
+
+
+def horizons_with(rows, min_n=5):
+    """返回有足够样本的持有期列表（按 T+N 升序）。"""
+    out = []
+    for h in HORIZONS:
+        a = agg(rows, h)
+        if a and a["n"] >= min_n:
+            out.append((h, a))
+    return out
+
+
+def build_insight(rows, metric_titles, latest_day):
+    ok = [r for r in rows if r["status"] == "ok"]
+    sample = {
+        "signals": len(rows), "stocks": len({r["code"] for r in rows}),
+        "days": len({r["d"] for r in rows}), "ok": len(ok),
+        "maxHorizon": max([int(k) for r in ok for k in r["rets"]], default=0),
+        "fee": FEE, "latestDay": latest_day,
+    }
+    by_horizon = {}
+    for h in HORIZONS:
+        a = agg(ok, h)
+        if a:
+            by_horizon[str(h)] = a
+    by_metric = {}
+    for m in METRICS:
+        block = {}
+        for h in HORIZONS:
+            a = agg([r for r in ok if r["m"] == m], h)
+            if a:
+                block[str(h)] = a
+        by_metric[m] = block
+    by_rank = {}
+    for name, lo, hi in BUCKETS:
+        block = {}
+        for h in HORIZONS:
+            a = agg([r for r in ok if lo <= r["rank"] <= hi], h)
+            if a:
+                block[str(h)] = a
+        by_rank[name] = block
+    by_mcap = {}
+    for name, _lo, _hi in MCAP_BANDS:
+        block = {}
+        for h in HORIZONS:
+            a = agg([r for r in ok if r["band"] == name], h)
+            if a:
+                block[str(h)] = a
+        by_mcap[name] = block
+
+    # 同一股票同一信号日出现在多个指标榜单（重叠信号）vs 只出现一次
+    seen = {}
+    for r in ok:
+        seen[(r["d"], r["code"])] = seen.get((r["d"], r["code"]), 0) + 1
+    multi = [r for r in ok if seen.get((r["d"], r["code"]), 0) >= 2]
+    single = [r for r in ok if seen.get((r["d"], r["code"]), 0) == 1]
+    overlap = {}
+    for tag, part in (("multi", multi), ("single", single)):
+        block = {}
+        for h in HORIZONS:
+            a = agg(part, h)
+            if a:
+                block[str(h)] = a
+        overlap[tag] = {"n_rows": len(part), "by": block}
+
+    champion = {}
+    for tag, cond in (("rank1", lambda r: r["rank"] == 1), ("rest", lambda r: r["rank"] > 1)):
+        part = [r for r in ok if cond(r)]
+        block = {}
+        for h in HORIZONS:
+            a = agg(part, h)
+            if a:
+                block[str(h)] = a
+        champion[tag] = block
+
+    # 选「表现最好」的持有期（样本 ≥5、均值最高）
+    hs = horizons_with(ok)
+    best_h = max(hs, key=lambda x: x[1]["avg"])[0] if hs else None
+
+    def pick_block(block_map, min_n=4):
+        if best_h is None:
+            return None, None
+        best_name, best_v = None, None
+        for name, block in block_map.items():
+            a = block.get(str(best_h))
+            if not a or a["n"] < min_n:
+                continue
+            if best_v is None or a["avg"] > best_v["avg"]:
+                best_name, best_v = name, a
+        return best_name, best_v
+
+    best_metric, best_metric_v = pick_block(by_metric)
+    best_rank, best_rank_v = pick_block(by_rank)
+    best_band, best_band_v = pick_block(by_mcap)
+
+    # 买入时点：T+0（开盘买入 → 当日收盘）
+    t0 = by_horizon.get("0")
+    buy_timing = None
+    if t0:
+        buy_timing = {"n": t0["n"], "win": t0["win"], "avg": t0["avg"], "median": t0["median"]}
+
+    conclusion, warn = [], None
+    H = ("T+%d" % best_h) if best_h is not None else "—"
+
+    def title_of(m):
+        return metric_titles.get(m, m)
+
+    if best_h is None:
+        warn = "样本还太少（满 5 条同持有期收益才算一组），暂时只能看明细，给不出稳健结论。"
+    else:
+        best_v = dict(hs)[best_h]
+        t0v = by_horizon.get("0")
+        mx = sample["maxHorizon"]
+        if best_h >= mx:
+            tail = "样本里持有越久越高，但也只到 T+%d，不能直接外推到 T+21" % mx
+        else:
+            tail = "并非拿得越久越好，T+%d 之后开始回落" % mx
+        conclusion.append({
+            "key": "horizon",
+            "text": "持有期：%s 均值 %+.2f%%、胜率 %.0f%%（n=%d），%s%s"
+                    % (H, best_v["avg"], best_v["win"], best_v["n"], tail,
+                       ("；T+0 只有 %+.2f%%（n=%d）" % (t0v["avg"], t0v["n"])) if t0v and best_h != 0 else ""),
+            "tone": "up" if best_v["avg"] > 0 else "down",
+        })
+        if best_metric_v:
+            ranked = sorted([(k, v) for k, v in
+                             ((m, (by_metric[m] or {}).get(str(best_h))) for m in METRICS) if v and v["n"] >= 4],
+                            key=lambda x: -x[1]["avg"])
+            lead = ("%d 个指标里最靠前" % len(ranked)) if len(ranked) >= 3 else \
+                   ("目前有 %s 样本的只有 %s" % (H, "、".join(title_of(k) for k, _ in ranked)))
+            worst_m = ranked[-1] if len(ranked) > 1 else None
+            conclusion.append({
+                "key": "metric",
+                "text": "指标：%s 信号在 %s 上均值 %+.2f%%、胜率 %.0f%%（n=%d），%s%s"
+                        % (title_of(best_metric), H, best_metric_v["avg"], best_metric_v["win"],
+                           best_metric_v["n"], lead,
+                           ("；最弱是 %s（%+.2f%%）" % (title_of(worst_m[0]), worst_m[1]["avg"])) if worst_m else ""),
+                "tone": "up" if best_metric_v["avg"] > 0 else "down",
+            })
+        if best_rank_v:
+            conclusion.append({
+                "key": "rank",
+                "text": "名次：%s 名区间 %s 均值 %+.2f%%、胜率 %.0f%%（n=%d）%s"
+                        % (best_rank, H, best_rank_v["avg"], best_rank_v["win"], best_rank_v["n"],
+                           "，名次越靠前越有效" if best_rank == "1-3" else ""),
+                "tone": "up" if best_rank_v["avg"] > 0 else "down",
+            })
+        if best_band_v:
+            conclusion.append({
+                "key": "mcap",
+                "text": "市值：流通市值 %s 这一档最好，%s 均值 %+.2f%%、胜率 %.0f%%（n=%d）"
+                        % (best_band, H, best_band_v["avg"], best_band_v["win"], best_band_v["n"]),
+                "tone": "up" if best_band_v["avg"] > 0 else "down",
+            })
+        ov = overlap.get("multi", {}).get("by", {}).get(str(best_h))
+        ov1 = overlap.get("single", {}).get("by", {}).get(str(best_h))
+        if ov and ov1:
+            conclusion.append({
+                "key": "overlap",
+                "text": "重叠信号：同一只股票当天同时上多个榜（%d 条）均值 %+.2f%%、胜率 %.0f%%；只上一次榜的（%d 条）%+.2f%%%s"
+                        % (ov["n"], ov["avg"], ov["win"], ov1["n"], ov1["avg"],
+                           "，多指标共振更值得跟" if ov["avg"] > ov1["avg"] else "，重叠并没有额外优势"),
+                "tone": "up" if ov["avg"] > ov1["avg"] else "flat",
+            })
+        if buy_timing and buy_timing["n"] >= 10:
+            conclusion.append({
+                "key": "entry",
+                "text": "买入：按信号次日开盘价买入，当日收盘平均 %+.2f%%、下跌占比 %.0f%%（n=%d）%s"
+                        % (buy_timing["avg"], 100 - buy_timing["win"], buy_timing["n"],
+                           "，开盘追高当日容易被砸，等回踩再买更划算" if buy_timing["avg"] < -0.5
+                           else "，开盘直接买当日多数能站住"),
+                "tone": "down" if buy_timing["avg"] < 0 else "up",
+            })
+        warn = ("只有 %d 个信号日、%d 条信号，能算到 %s，样本偏小；结论会随交易日快速变化，"
+                "且未考虑涨跌停无法卖出、流动性、手续费之外的成本。" % (sample["days"], sample["signals"], H))
+
+    # 当前可跟踪的候选：最新信号日里命中「最优指标 / 最优名次」的股票
+    picks = []
+    rank_lo, rank_hi = next(((lo, hi) for n, lo, hi in BUCKETS if n == best_rank), (0, 0))
+    if best_h is not None:
+        pool = [r for r in rows if r["d"] == latest_day and r["status"] in ("ok", "pending")]
+        pool.sort(key=lambda r: (
+            0 if r["m"] == best_metric else 1,
+            0 if rank_lo <= r["rank"] <= rank_hi else 1,
+            0 if r["band"] == best_band else 1,
+            r["rank"]))
+        for r in pool:
+            if len(picks) >= 5:
+                break
+            if not (rank_lo <= r["rank"] <= rank_hi) and r["m"] != best_metric:
+                continue
+            picks.append({
+                "code": r["code"], "name": r["name"], "d": r["d"], "m": r["m"],
+                "rank": r["rank"], "value": r["value"], "mcap": r["mcap"], "band": r["band"],
+                "status": r["status"], "entry": r["entry"], "entryDate": r["entryDate"],
+                "t0": r["rets"].get("0"), "totalRet": r["totalRet"], "totalDays": r["totalDays"],
+                "hit": " · ".join([x for x in [
+                    "最优指标" if r["m"] == best_metric else "",
+                    "最优名次" if rank_lo and rank_lo <= r["rank"] <= rank_hi else "",
+                    "最优市值" if r["band"] == best_band else ""] if x]),
+            })
+
+    # 已买入但按最优持有期还没到卖点的（给出「还需持有几个交易日」）
+    holding = []
+    if best_h is not None and best_h > 0:
+        for r in sorted([x for x in ok if x["totalDays"] is not None and x["totalDays"] < best_h],
+                        key=lambda x: (x["entryDate"], x["rank"])):
+            if len(holding) >= 6:
+                break
+            holding.append({
+                "code": r["code"], "name": r["name"], "d": r["d"], "m": r["m"], "rank": r["rank"],
+                "mcap": r["mcap"], "band": r["band"], "entry": r["entry"], "entryDate": r["entryDate"],
+                "totalDays": r["totalDays"], "left": best_h - r["totalDays"], "totalRet": r["totalRet"],
+            })
+
+    return {
+        "holding": holding,
+        "sample": sample,
+        "byHorizon": by_horizon,
+        "byMetric": by_metric,
+        "byRank": by_rank,
+        "byMcap": by_mcap,
+        "overlap": overlap,
+        "champion": champion,
+        "best": {
+            "horizon": best_h, "metric": best_metric, "rank": best_rank, "mcap": best_band,
+            "metricAvg": (best_metric_v or {}).get("avg"), "metricWin": (best_metric_v or {}).get("win"),
+            "metricN": (best_metric_v or {}).get("n"),
+        },
+        "buyTiming": buy_timing,
+        "picks": picks,
+        "conclusion": conclusion,
+        "warn": warn,
+    }
+
+
 def main(argv):
     offline = "--offline" in argv
     data_path = os.path.join(APP, "data.json")
@@ -262,6 +547,13 @@ def main(argv):
         except Exception:  # noqa: BLE001
             cache = {}
 
+    mcap_cache = {}
+    if os.path.exists(MCAP_CACHE):
+        try:
+            mcap_cache = json.load(open(MCAP_CACHE, encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            mcap_cache = {}
+
     codes = sorted({s["code"] for s in signals})
     today = datetime.now().strftime("%Y-%m-%d")
     now_hm = datetime.now().strftime("%H:%M")
@@ -269,12 +561,18 @@ def main(argv):
 
     if not offline:
         fetched, failed = fetch_many(codes, cache)
+        mcap_cache.update(fetch_mcap(codes, data.get("stocks") or {}))
+        os.makedirs(RAW, exist_ok=True)
+        tmp = MCAP_CACHE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(mcap_cache, fh, ensure_ascii=False, separators=(",", ":"))
+        os.replace(tmp, MCAP_CACHE)
 
     # 落盘缓存
     os.makedirs(RAW, exist_ok=True)
     tmp = CACHE + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(cache, f, ensure_ascii=False, separators=(",", ":"))
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(cache, fh, ensure_ascii=False, separators=(",", ":"))
     os.replace(tmp, CACHE)
 
     rows = []
@@ -282,6 +580,9 @@ def main(argv):
         info = compute(s, cache.get(s["code"]) or {}, today, now_hm)
         r = dict(s)
         r.update(info)
+        mc = mcap_cache.get(s["code"])
+        r["mcap"] = mc
+        r["band"] = band_of(mc)
         rows.append(r)
 
     # 进度
@@ -300,20 +601,29 @@ def main(argv):
         "pending": sum(1 for r in rows if r["status"] == "pending"),
         "stocks": len({r["code"] for r in rows}),
         "latestBar": max((max((cache.get(c) or {}).keys()) for c in codes if cache.get(c)), default=""),
+        "mcapCovered": sum(1 for r in rows if r["mcap"] is not None),
     }
+
+    metric_titles = {m["key"]: m["title"]
+                     for m in (data.get("bigdata") or {}).get("stockMetrics") or [] if m.get("available")}
+    latest_day = max({r["d"] for r in rows})
+    insight = build_insight(rows, metric_titles, latest_day)
 
     payload = {
         "generatedAt": datetime.now().astimezone().isoformat(timespec="seconds"),
         "metrics": [{"key": m["key"], "title": m["title"], "unit": m["unit"]}
                     for m in (data.get("bigdata") or {}).get("stockMetrics") or [] if m.get("available")],
         "buckets": [{"key": k, "from": lo, "to": hi} for k, lo, hi in BUCKETS],
+        "mcapBands": [{"key": n, "from": lo, "to": (None if hi >= 1e9 else hi)} for n, lo, hi in MCAP_BANDS],
         "horizons": HORIZONS,
         "fee": FEE,
         "stats": stats_block(rows),
         "statsDedup": stats_block(rows, dedup=True),
         "progress": progress,
         "signals": rows,
-        "note": "T+0 为买入当日收盘的浮动收益，A 股 T+1 当日不可卖出；一字板视为买不进，不计入收益。",
+        "insight": insight,
+        "note": "T+0 为买入当日收盘的浮动收益，A 股 T+1 当日不可卖出；一字板视为买不进，不计入收益。"
+                "流通市值取自腾讯快照（亿元），总盈利为买入价到最新收盘的累计收益。",
     }
 
     # 写前端数据（js + json）
@@ -321,16 +631,19 @@ def main(argv):
     for name in ("data-track.js", "data-track.json"):
         path = os.path.join(APP, name)
         tmp = path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            f.write(js if name.endswith(".js") else json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
+        with open(tmp, "w", encoding="utf-8") as fh:
+            fh.write(js if name.endswith(".js") else json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
         os.replace(tmp, path)
 
-    print("信号 %d 条（%d 只股票 / %d 个信号日）｜可算 %d 条｜最新可算 T+%d"
+    print("信号 %d 条（%d 只股票 / %d 个信号日）｜可算 %d 条｜最新可算 T+%d｜市值覆盖 %d 条"
           % (progress["signals"], progress["stocks"], progress["signalDays"],
-             progress["okSignals"], progress["maxHorizon"]))
+             progress["okSignals"], progress["maxHorizon"], progress["mcapCovered"]))
     print("一字板买不进 %d 条｜待买入 %d 条｜日线抓取 %d 只，失败 %d 只%s"
           % (progress["noFill"], progress["pending"], fetched, len(failed),
              ("（%s…）" % ",".join(failed[:6])) if failed else ""))
+    print("洞察：最优持有期 T+%s ｜ 最优指标 %s ｜ 最优名次 %s ｜ 最优市值档 %s ｜ 候选 %d 只"
+          % (insight["best"]["horizon"], insight["best"]["metric"], insight["best"]["rank"],
+             insight["best"]["mcap"], len(insight["picks"])))
     return 0
 
 
