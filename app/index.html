@@ -2422,9 +2422,9 @@
     function headHtml(day) {
       var pct = Math.min(p.signalDays / p.targetDays * 100, 100);
       return '<div class="tk-head">' + chipsHtml(day) +
-        '<div class="tk-meta"><span>共 ' + p.signals + ' 条信号 · ' + p.stocks + ' 只 · 已到期 ' + p.okSignals +
-        ' · 一字板 ' + p.noFill + ' · 待买入 ' + p.pending + '</span>' +
-        '<em>' + p.signalDays + '/' + p.targetDays + ' 信号日 · 最新可算 T+' + p.maxHorizon + '</em></div>' +
+        '<div class="tk-meta"><span>' + p.signals + ' 条 · ' + p.stocks + ' 只 · 到期 ' + p.okSignals +
+        ' · 一字板 ' + p.noFill + ' · 待买 ' + p.pending + '</span>' +
+        '<em>' + p.signalDays + '/' + p.targetDays + ' 信号日 · T+' + p.maxHorizon + '</em></div>' +
         '<div class="tk-bar"><i style="width:' + pct + '%"></i></div></div>';
     }
     function render() {
