@@ -434,6 +434,9 @@
   .tk-tab.is-off{opacity:.35}
   .tk-mode{margin-left:auto;font-size:11px;padding:5px 9px;border-radius:8px;border:1px dashed var(--line-strong);color:var(--dim);background:transparent}
   .tk-mode.is-on{color:#cfc6ff;border-color:rgba(139,123,255,.5)}
+  .tk-days{display:flex;gap:6px;overflow-x:auto;padding:2px 0 8px}
+  .tk-day{flex:none;font-size:11px;padding:4px 10px;border-radius:20px;border:1px solid var(--line-strong);color:var(--dim);background:transparent}
+  .tk-day.is-on{background:rgba(139,123,255,.18);border-color:rgba(139,123,255,.5);color:#cfc6ff}
   .tk-grid{border:1px solid var(--line);border-radius:10px;overflow:hidden}
   .tk-row{display:grid;grid-template-columns:76px 1fr 1fr 1fr}
   .tk-row+.tk-row{border-top:1px solid var(--line)}
@@ -2205,9 +2208,9 @@
         '<div class="sheet-actions"><button class="btn ghost" type="button" data-close-sheet>知道了</button></div>');
       return;
     }
-    var HZ = [1, 3, 5, 10, 21];
+    var HZ = [0, 1, 3, 5, 10, 21];
     var p = T.progress;
-    var state = { h: p.maxHorizon >= 1 ? 1 : 0, dedup: false };
+    var state = { h: Math.min(p.maxHorizon, 1), dedup: false, day: '' };
     function fmt(v) { return (v > 0 ? '+' : '') + Number(v).toFixed(2) + '%'; }
     function cell(m, b) {
       var src = state.dedup ? T.statsDedup : T.stats;
@@ -2230,7 +2233,17 @@
         return '<div class="tk-row"><div class="tk-name">' + esc(m.title) + '</div>' +
           T.buckets.map(function (b) { return cell(m.key, b.key); }).join('') + '</div>';
       }).join('');
-      var day = T.signals.reduce(function (a, r) { return r.d > a ? r.d : a; }, '');
+      var days = [];
+      T.signals.forEach(function (r) { if (days.indexOf(r.d) === -1) days.push(r.d); });
+      days.sort();
+      days.reverse();
+      var okDay = days.filter(function (d) {
+        return T.signals.some(function (r) { return r.d === d && r.status === 'ok'; });
+      })[0];
+      var day = state.day || okDay || days[0];
+      var dayChips = days.map(function (d) {
+        return '<button class="tk-day' + (d === day ? ' is-on' : '') + '" type="button" data-tk-day="' + d + '">' + d.slice(5) + '</button>';
+      }).join('');
       var order = {};
       T.metrics.forEach(function (m, i) { order[m.key] = i; });
       var sameDay = T.signals.filter(function (r) { return r.d === day; });
@@ -2255,7 +2268,8 @@
         '<div class="tk-tabs">' + tabs + '<button class="tk-mode' + (state.dedup ? ' is-on' : '') + '" type="button" data-tk-dedup>' + (state.dedup ? '按股票去重' : '按信号计数') + '</button></div>' +
         '<div class="tk-grid">' + head + rows + '</div>' +
         '<p class="field-hint">格内为该名次段的平均收益，颜色深浅按绝对值；n 是已到期样本数，少于 10 条时只能看方向。</p>' +
-        '<h4 class="tk-h4">' + day + ' 的信号 · ' + sameDay.length + ' 条</h4>' +
+        '<h4 class="tk-h4">信号明细</h4>' +
+        '<div class="tk-days">' + dayChips + '</div>' +
         '<div class="tk-list">' + list + '</div>' +
         '<p class="field-hint">买入价 = 信号次日开盘价（前复权）；T+N = 买入后第 N 个交易日收盘卖出。T+0 是买入当日收盘的浮动收益，A 股 T+1 当日不能卖。收益未扣费，净收益按双边 0.12% 计。样本持续积累，满 22 个交易日才有 T+21 结果。</p>' +
         '<div class="sheet-actions"><button class="btn ghost" type="button" data-close-sheet>知道了</button></div>' +
@@ -2267,7 +2281,9 @@
     root.addEventListener('click', function (e) {
       var t = e.target.closest('[data-tk-h]');
       if (t) { state.h = Number(t.dataset.tkH); paint(); return; }
-      if (e.target.closest('[data-tk-dedup]')) { state.dedup = !state.dedup; paint(); }
+      if (e.target.closest('[data-tk-dedup]')) { state.dedup = !state.dedup; paint(); return; }
+      var d = e.target.closest('[data-tk-day]');
+      if (d) { state.day = d.dataset.tkDay; paint(); }
     });
     paint();
   }
