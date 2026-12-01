@@ -36,6 +36,7 @@ APP = os.path.join(ROOT, "app")
 RAW = os.path.join(ROOT, "data", "raw")
 CACHE = os.path.join(RAW, "track-daily.json")
 MCAP_CACHE = os.path.join(RAW, "track-mcap.json")
+HIST = os.path.join(RAW, "track-insight-history.json")
 
 METRICS = ["mainflow", "attack", "inflow", "fund", "hot"]
 BUCKETS = [("1-3", 1, 3), ("4-6", 4, 6), ("7-10", 7, 10)]
@@ -528,6 +529,140 @@ def build_insight(rows, metric_titles, latest_day):
     }
 
 
+# ---------------------------------------------------------------- 洞察历史归档
+def slim(block):
+    """只保留 n / avg / win，控制归档体积（交叉表按持有期）。"""
+    out = {}
+    for k, v in (block or {}).items():
+        if v:
+            out[k] = {"n": v.get("n"), "avg": v.get("avg"), "win": v.get("win")}
+    return out
+
+
+def snapshot_of(insight):
+    """把当天洞察压成精简快照，供历史比较。"""
+    b = insight.get("best") or {}
+    h = b.get("horizon")
+    hs = str(h) if h is not None else None
+    by_h = slim(insight.get("byHorizon"))
+    by_m = {m: slim(blk) for m, blk in (insight.get("byMetric") or {}).items()}
+    by_r = {k: slim(blk) for k, blk in (insight.get("byRank") or {}).items()}
+    by_mc = {k: slim(blk) for k, blk in (insight.get("byMcap") or {}).items()}
+    ov = {tag: slim((v or {}).get("by")) for tag, v in (insight.get("overlap") or {}).items()}
+    bt = insight.get("buyTiming") or {}
+
+    def at_h(block):
+        """按当前最优持有期取该分组的聚合值。"""
+        if not hs:
+            return {}
+        return ((block or {}).get(hs) or {})
+
+    avgs = {
+        "horizon": by_h.get(hs, {}).get("avg"),
+        "metric": at_h(by_m.get(b.get("metric"))).get("avg"),
+        "rank": at_h(by_r.get(b.get("rank"))).get("avg"),
+        "mcap": at_h(by_mc.get(b.get("mcap"))).get("avg"),
+        "overlap": at_h(ov.get("multi")).get("avg"),
+        "entry": bt.get("avg"),
+    }
+    wins = {
+        "horizon": by_h.get(hs, {}).get("win"),
+        "metric": at_h(by_m.get(b.get("metric"))).get("win"),
+        "rank": at_h(by_r.get(b.get("rank"))).get("win"),
+        "mcap": at_h(by_mc.get(b.get("mcap"))).get("win"),
+    }
+    return {
+        "sample": {k: insight["sample"].get(k) for k in ("signals", "stocks", "days", "ok", "maxHorizon")},
+        "best": {"horizon": h, "metric": b.get("metric"), "rank": b.get("rank"), "mcap": b.get("mcap")},
+        "byHorizon": by_h, "byMetric": by_m, "byRank": by_r, "byMcap": by_mc,
+        "overlap": ov,
+        "buyTiming": {"n": bt.get("n"), "avg": bt.get("avg"), "win": bt.get("win")} if bt else None,
+        "avgs": avgs, "wins": wins,
+        "picks": [p.get("code") for p in (insight.get("picks") or [])],
+        "holding": [x.get("code") for x in (insight.get("holding") or [])],
+    }
+
+
+def load_history():
+    if os.path.exists(HIST):
+        try:
+            with open(HIST, encoding="utf-8") as fh:
+                return json.load(fh)
+        except Exception:  # noqa: BLE001
+            return {}
+    return {}
+
+
+def save_history(snap, day):
+    hist = load_history()
+    hist[day] = snap
+    hist = {d: hist[d] for d in sorted(hist)[-90:]}
+    os.makedirs(RAW, exist_ok=True)
+    tmp = HIST + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(hist, fh, ensure_ascii=False, separators=(",", ":"))
+    os.replace(tmp, HIST)
+    return hist
+
+
+def attach_history(insight, hist, day):
+    """给六条结论配「连续 N 天」与「较昨日 ±pt」，并附最近 10 天历史。"""
+    keys = ("horizon", "metric", "rank", "mcap", "overlap", "entry")
+
+    def pick(e, key):
+        b = e.get("best") or {}
+        if key in ("horizon", "metric", "rank", "mcap"):
+            return b.get(key)
+        hs = str(b.get("horizon"))
+        if key == "overlap":
+            m = ((e.get("overlap") or {}).get("multi") or {}).get(hs) or {}
+            si = ((e.get("overlap") or {}).get("single") or {}).get(hs) or {}
+            if m.get("avg") is None or si.get("avg") is None:
+                return None
+            return m["avg"] > si["avg"]
+        v = (e.get("buyTiming") or {}).get("avg")
+        return None if v is None else v > 0
+
+    ds = sorted([d for d in hist if d <= day], reverse=True)
+    streak = {}
+    for k in keys:
+        base = pick(hist.get(day) or {}, k)
+        cnt = 0
+        if base is not None:
+            for d in ds:
+                if pick(hist[d], k) == base:
+                    cnt += 1
+                else:
+                    break
+        streak[k] = cnt
+
+    delta = {}
+    asc = sorted([d for d in hist if d <= day])
+    if len(asc) >= 2:
+        prev = hist[asc[-2]].get("avgs") or {}
+        cur = hist[asc[-1]].get("avgs") or {}
+        for k in keys:
+            a, b2 = prev.get(k), cur.get(k)
+            if isinstance(a, (int, float)) and isinstance(b2, (int, float)):
+                delta[k] = round(b2 - a, 2)
+
+    rows = []
+    for d in reversed(sorted(hist)[-10:]):
+        e = hist[d]
+        b = e.get("best") or {}
+        hs = str(b.get("horizon"))
+        rows.append({
+            "d": d, "horizon": b.get("horizon"), "metric": b.get("metric"),
+            "rank": b.get("rank"), "mcap": b.get("mcap"),
+            "avg": (e.get("byHorizon") or {}).get(hs, {}).get("avg"),
+            "win": (e.get("byHorizon") or {}).get(hs, {}).get("win"),
+            "n": (e.get("byHorizon") or {}).get(hs, {}).get("n"),
+            "picks": len(e.get("picks") or []),
+        })
+    insight["history"] = {"days": rows, "streak": streak, "delta": delta}
+    return insight
+
+
 def main(argv):
     offline = "--offline" in argv
     data_path = os.path.join(APP, "data.json")
@@ -608,6 +743,8 @@ def main(argv):
                      for m in (data.get("bigdata") or {}).get("stockMetrics") or [] if m.get("available")}
     latest_day = max({r["d"] for r in rows})
     insight = build_insight(rows, metric_titles, latest_day)
+    hist = save_history(snapshot_of(insight), latest_day)
+    attach_history(insight, hist, latest_day)
 
     payload = {
         "generatedAt": datetime.now().astimezone().isoformat(timespec="seconds"),

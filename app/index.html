@@ -483,6 +483,20 @@
   .ins-tbl thead th{color:var(--dim);font-weight:500;font-size:10px}
   .ins-tbl td b{display:block;font-weight:600}
   .ins-tbl td em{font-style:normal;font-size:9.5px;color:var(--dim)}
+  .ins-badge{font-style:normal;display:inline-block;margin-left:6px;padding:1px 5px;border-radius:6px;
+    background:rgba(139,123,255,.16);color:#cfc6ff;font-size:9.5px;font-weight:600;letter-spacing:0}
+  .ins-badge.up{background:rgba(255,122,99,.16);color:#ff9d8b}
+  .ins-badge.down{background:rgba(61,220,154,.16);color:#5fe3b0}
+  .ins-hist{margin-top:14px;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:rgba(255,255,255,.02)}
+  .ins-hist>summary{padding:9px 12px;font-size:12px;font-weight:600;color:var(--text);cursor:pointer;list-style:none;
+    display:flex;align-items:center;gap:8px}
+  .ins-hist>summary::-webkit-details-marker{display:none}
+  .ins-hist>summary::after{content:'展开';margin-left:auto;font-size:10.5px;color:var(--dim);font-weight:400}
+  .ins-hist[open]>summary::after{content:'收起'}
+  .ins-hist[open]>summary{border-bottom:1px solid var(--line)}
+  .ins-hist>summary em{font-style:normal;font-size:10.5px;color:var(--dim);font-weight:400}
+  .ins-hist .field-hint{padding:0 12px 10px;margin:6px 0 0}
+  .ins-hist .ins-tbl th,.ins-hist .ins-tbl td{padding:7px 10px}
   .tk-head{position:sticky;top:52px;z-index:20;padding:6px 0 8px;margin:0 0 2px;
     background:linear-gradient(180deg,rgba(7,13,25,.97) 0%,rgba(7,13,25,.93) 78%,rgba(7,13,25,0) 100%);
     -webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
@@ -2380,8 +2394,18 @@
       var html = '';
       html += '<div class="ins-block" style="margin-top:8px"><h4>统计发现<em>' + S.days + ' 个信号日 · ' +
         S.stocks + ' 只 · 费率 ' + T.fee + '%</em></h4>';
+      var Hs = I.history || {};
+      var streak = Hs.streak || {};
+      var delta = Hs.delta || {};
       (I.conclusion || []).forEach(function (c) {
-        html += '<div class="ins-item ' + (c.tone || 'flat') + '"><b>' + (INS_LABEL[c.key] || c.key) +
+        var badges = '';
+        if (streak[c.key] > 1) badges += '<em class="ins-badge">连续 ' + streak[c.key] + ' 天</em>';
+        if (delta[c.key] != null) {
+          var dv = delta[c.key];
+          badges += '<em class="ins-badge' + (dv > 0 ? ' up' : (dv < 0 ? ' down' : '')) + '">较昨 ' +
+            (dv > 0 ? '+' : '') + dv + 'pt</em>';
+        }
+        html += '<div class="ins-item ' + (c.tone || 'flat') + '"><b>' + (INS_LABEL[c.key] || c.key) + badges +
           '</b><span>' + esc(c.text) + '</span></div>';
       });
       html += '</div>';
@@ -2414,6 +2438,22 @@
         T.buckets.map(function (b) { return { key: b.key, label: b.key + ' 名' }; }), I.byRank);
       html += insTable('流通市值 × 持有期', '',
         (T.mcapBands || []).map(function (b) { return { key: b.key, label: b.key }; }), I.byMcap);
+      var histDays = Hs.days || [];
+      if (histDays.length) {
+        html += '<details class="ins-hist"><summary>历史 · 最近 ' + histDays.length + ' 个交易日' +
+          '<em>每天收盘后留一份快照</em></summary>' +
+          '<table class="ins-tbl"><thead><tr><th>日期</th><th>最优组合</th><th>表现</th><th>候选</th></tr></thead><tbody>';
+        histDays.forEach(function (r) {
+          html += '<tr><td>' + esc(String(r.d || '').slice(5)) + '</td><td>' + esc(mtitle(r.metric)) + ' · ' +
+            esc(r.rank || '—') + ' · ' + esc(r.mcap || '—') + '</td>' +
+            '<td>' + (r.avg == null ? '—' : '<b class="' + clsOf(r.avg) + '">' + fmt(r.avg) + '</b>') +
+            '<em>T+' + (r.horizon == null ? '?' : r.horizon) + ' · ' + (r.win == null ? '—' : r.win + '%') +
+            ' · n' + (r.n == null ? '—' : r.n) + '</em></td>' +
+            '<td>' + (r.picks || 0) + ' 只</td></tr>';
+        });
+        html += '</tbody></table><p class="field-hint">只存结论与各档统计，不存逐条明细；' +
+          '「连续 N 天」= 该结论连续保持不变的天数，「较昨」= 主指标均值相对前一交易日的变化（百分点）。</p></details>';
+      }
       if (I.warn) html += '<p class="field-hint" style="margin-top:12px">' + esc(I.warn) + '</p>';
       html += '<p class="field-hint" style="margin-top:8px">口径：信号次日开盘价买入（前复权），第 N 个交易日收盘卖出；' +
         '一字板视为买不进；只统计已到期样本，随时间累积才会出现 T+3 以上的结论。</p>';
