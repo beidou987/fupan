@@ -945,6 +945,28 @@ def build(dates, raw):
     hot_rank = load_opt("hot-rank.json")
     flow = load_opt("concept-flow.json") or {}
     sflow = load_opt("stock-flow.json") or {}
+    # 东财数据中心资金流（主力净流入 / 大单净额）：push2 全系连不上，改走 datacenter-web 报表，
+    # 由 scripts/fetch_flow_em.py 落盘。有当日数据时优先于同花顺（主力=超大单+大单口径）。
+    emflow = load_opt("flow-em.json") or {}
+    em_date = str(emflow.get("date") or "")[:10]
+    em_stocks = (emflow.get("stocks") or {}) if (em_date and dates and em_date == dates[-1]) else {}
+    em_boards = (emflow.get("boards") or []) if em_stocks else []
+    em_ok = bool(em_stocks)
+    cu_pairs = load_opt("concept-universe.json") or {}
+
+    def norm_concept(s):
+        s = re.sub(r"[（(][^）)]*[）)]", "", str(s or ""))
+        s = re.sub(r"(概念|板块|指数)$", "", s)
+        return re.sub(r"[\s\-—_/]", "", s).lower()
+
+    cu_index = {}
+    for _nm, _bk in cu_pairs.items():
+        if isinstance(_bk, str) and _bk.startswith("BK"):
+            cu_index.setdefault(norm_concept(_nm), _bk)
+    for _b in em_boards:
+        if _b.get("code"):
+            cu_index.setdefault(norm_concept(_b.get("name")), _b["code"])
+    em_board_map = {b.get("code"): b for b in em_boards if b.get("code")}
 
     def pick_flow(snap):
         """资金流页面只有当天快照：按抓取时点判断它对应哪个交易日。"""
@@ -967,11 +989,13 @@ def build(dates, raw):
     flow_date, flow_rows = pick_flow(flow)
     sflow_date, sflow_rows = pick_flow(sflow)
     BIGDATA_METRICS = [
-        {"key": "mainflow", "title": "主力净流入", "unit": "亿元", "available": bool(flow_rows),
-         "why": "本次运行未取到同花顺概念资金流（抓取步骤失败、未安装 playwright，或当日尚未收盘），下次运行补全。",
-         "desc": "该概念所有成分股当日资金净额合计（流入 − 流出），正值越大说明资金越偏进攻。"
-                 "本页取自同花顺概念资金流当日快照，为全部委托口径，与「主力（大单）」口径可能不同；"
-                 "该页只有当日快照，历史交易日没有可比数据。"},
+        {"key": "mainflow", "title": "主力净流入", "unit": "亿元",
+         "available": bool(flow_rows or em_boards),
+         "why": "本次运行既没取到东财数据中心资金流，也没取到同花顺概念资金流（接口不可达或当日尚未收盘），下次运行补全。",
+         "desc": "该概念成分股当日主力资金净额合计（流入 − 流出），正值越大说明资金越偏进攻。"
+                 "优先取东财数据中心当日个股资金流按板块成分股聚合（主力＝超大单＋大单）；"
+                 "东财不可达时回退同花顺概念资金流（全部委托口径），两者口径不同、不可跨源比较。"
+                 "该数据只有当日快照，历史交易日没有可比数据。"},
         {"key": "attack", "title": "进攻强度", "unit": "%", "available": True,
          "desc": "自建口径：封单额 ÷ 成交额 × 100，衡量封板资金相对当日换手的坚决程度，与其他平台原值不可直接比较。"},
         {"key": "inflow", "title": "增量资金", "unit": "%", "available": True,
@@ -985,10 +1009,12 @@ def build(dates, raw):
                  "本页口径：以该概念当日涨停股为样本，取同花顺热度榜热度值求平均；热度榜只有当日快照。"},
     ]
     STOCK_METRICS = [
-        {"key": "mainflow", "title": "主力净流入", "unit": "亿元", "available": bool(sflow_rows),
-         "why": "本次运行未取到同花顺个股资金流（抓取失败或当日尚未收盘），下次运行补全。",
-         "desc": "单只股票当日资金净额（流入 − 流出），全部委托口径，不是「大单」口径；"
-                 "取自同花顺个股资金流当日快照，只有当日有效，历史交易日没有可比数据。"},
+        {"key": "mainflow", "title": "主力净流入", "unit": "亿元",
+         "available": bool(sflow_rows or em_stocks),
+         "why": "本次运行未取到个股资金流（东财数据中心与同花顺均不可达，或当日尚未收盘），下次运行补全。",
+         "desc": "单只股票当日主力资金净额（流入 − 流出）。优先取东财数据中心（主力＝超大单＋大单）；"
+                 "东财不可达时回退同花顺个股资金流（全部委托口径，不是大单口径），两者不可跨源比较。"
+                 "只有当日有效，历史交易日没有可比数据。"},
         {"key": "attack", "title": "进攻强度", "unit": "%", "available": True,
          "desc": "自建口径：封单额 ÷ 成交额 × 100，衡量该股封板资金相对当日换手的坚决程度，与其他平台原值不可直接比较。"},
         {"key": "inflow", "title": "增量资金", "unit": "%", "available": True,
@@ -998,12 +1024,15 @@ def build(dates, raw):
          "desc": "该股当日涨停封单金额，封单越大说明承接越坚决，取自同花顺涨停池封单额字段。"},
         {"key": "hot", "title": "接力人气", "unit": "万热度", "available": True,
          "desc": "该股在同花顺热度榜的热度值，越高说明当日关注度越高；热度榜只有当日快照。"},
-        {"key": "dde", "title": "dde 大单净额", "unit": "亿元", "available": False,
-         "why": "东财 push2（沙箱与 Actions 均 502）、同花顺（只给净额不拆大单）、雪球、腾讯、新浪均无此口径，点 ? 看已试过的源。",
-         "desc": "该股当日大单资金净额，用来判断大资金是净买还是净卖。该指标口径未公开，本页暂无可用数据源。"},
+        {"key": "dde", "title": "大单净额", "unit": "亿元", "available": bool(em_stocks),
+         "why": "东财 push2 与通达信 DDE 原值都取不到；本页改用东财数据中心的大单流入−流出，取不到时不显示该卡片。",
+         "desc": "该股当日大单净额＝大单流入 − 大单流出（东财口径，不含超大单），用来判断大资金是净买还是净卖。"
+                 "它与通达信 DDE 决策系统不是同一套算法，数值不可直接对比；只有当日有效。"},
     ]
     bigdata = {"dates": [], "metrics": BIGDATA_METRICS, "stockMetrics": STOCK_METRICS,
-               "byDate": {}, "flowDate": flow_date, "stockFlowDate": sflow_date}
+               "byDate": {}, "flowDate": flow_date, "stockFlowDate": sflow_date,
+               "emFlowDate": em_date if em_ok else "",
+               "flowSource": ("em" if em_ok else ("ths" if flow_rows else ""))}
     for day in dates:
         blocks = ths_blocks_raw.get(day) or []
         limit_map = {x.get("code"): x for x in ((ths_pools_raw.get(day) or {}).get("list") or [])}
@@ -1034,7 +1063,15 @@ def build(dates, raw):
             if fund > 0 and amt_now > 0:
                 rec["attack"].append({"name": name, "sub": sub,
                                       "value": round(fund / amt_now * 100, 2)})
-        if day == flow_date:
+            # 主力净流入：东财数据中心优先（按板块成分股聚合）。
+            # 对不上东财板块的概念不做「涨停股样本」凑数——样本合计与成分股合计不可比，
+            # 混在一张榜里会误导排序，宁可少几个概念，缺口的解释写在指标说明里。
+            if day == em_date and em_boards and "mainflow" in rec:
+                card = em_board_map.get(cu_index.get(norm_concept(name)) or "")
+                if card and int(card.get("n") or 0) >= 3:
+                    rec["mainflow"].append({"name": name, "sub": "%d 只成分股" % int(card["n"]),
+                                            "value": round(float(card.get("net") or 0), 2)})
+        if day == flow_date and not (day == em_date and em_boards):
             for r in flow_rows:
                 try:
                     net = round(float(r.get("net")), 2)
@@ -1067,7 +1104,7 @@ def build(dates, raw):
             rate = float((hot_day.get(code) or {}).get("rate") or 0)
             if rate > 0:
                 srec["hot"].append({"name": nm, "sub": sub, "value": round(rate / 1e4, 2)})
-        if day == sflow_date:
+        if day == sflow_date and not (day == em_date and em_stocks):
             for r in sflow_rows:
                 try:
                     net = round(float(r.get("net")), 2)
@@ -1079,6 +1116,16 @@ def build(dates, raw):
                 srec.setdefault("mainflow", []).append(
                     {"name": nm, "sub": "%s · %s" % (r.get("code") or "", r.get("chg") or ""),
                      "value": net})
+        if day == em_date and em_stocks:
+            for code, v in sorted(em_stocks.items(), key=lambda kv: -kv[1]["p"])[:50]:
+                srec.setdefault("mainflow", []).append(
+                    {"name": v["n"], "sub": "%s · 主力净额" % code, "value": v["p"]})
+                # dde 卡片：同日同股的大单（不含超大单）净额
+            dde_top = [(c, v) for c, v in em_stocks.items() if v.get("d") is not None]
+            dde_top.sort(key=lambda kv: -kv[1]["d"])
+            for code, v in dde_top[:50]:
+                srec.setdefault("dde", []).append(
+                    {"name": v["n"], "sub": "%s · 大单净额" % code, "value": v["d"]})
 
         out = {}
         for key, rows in rec.items():

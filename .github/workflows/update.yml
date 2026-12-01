@@ -65,6 +65,14 @@ jobs:
           python -m playwright install --with-deps chromium
           python scripts/fetch_concept_flow.py
 
+      # 东财数据中心资金流：push2 全系连不上（TCP 000），但 datacenter-web 可达，
+      # 用它拿当日个股主力净流入 / 大单净额，并按板块成分股聚合成概念主力净流入。
+      # 失败不阻断整趟更新：market_update 侧回退同花顺资金流或标记缺数据。
+      - name: 抓东财资金流（主力净流入·大单净额）
+        if: github.event_name != 'push'
+        continue-on-error: true
+        run: python scripts/fetch_flow_em.py
+
       - name: 抓取并构建数据
         if: github.event_name != 'push'
         run: python scripts/market_update.py
