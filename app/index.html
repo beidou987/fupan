@@ -1010,10 +1010,7 @@
       tab.setAttribute('aria-selected', String(tab.dataset.viewLink === name));
     });
     document.title = VIEW_TITLES[name] + ' · 盘感罗盘';
-    if (name === 'track') {
-      var tb = document.getElementById('trackBody');
-      if (tb && !tb.dataset.ready) renderTrack();
-    }
+    if (name === 'track') document.dispatchEvent(new CustomEvent('track:ensure'));
     var fabEl = document.getElementById('refreshFab');
     if (fabEl) fabEl.hidden = name !== 'news';
     window.scrollTo({ top: 0, behavior: 'auto' });
@@ -2441,6 +2438,15 @@
     box.dataset.ready = '1';
     paint();
   }
+  // setView 与本函数不在同一作用域，用事件串起来；首屏若直接落在数据跟踪页也补一次渲染
+  document.addEventListener('track:ensure', function () {
+    var tb = document.getElementById('trackBody');
+    if (tb && !tb.dataset.ready) renderTrack();
+  });
+  (function () {
+    var act = document.querySelector('.view.is-active');
+    if (act && act.dataset.view === 'track') renderTrack();
+  })();
 
   function openQuality() {
     const D = window.REAL_DATA || {};
