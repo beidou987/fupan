@@ -1760,10 +1760,11 @@
     const metrics = BD_METRICS[dim] || [];
     const avail = metrics.filter(function (m) { return m.available; });
     const unavail = metrics.filter(function (m) { return !m.available; });
-    // 有数据的指标在前，龙虎榜居中，暂无数据源的指标统一排到最后
+    // 有数据的指标在前，暂无数据源的指标统一排到最后；
+    // 龙虎榜只有个股口径，板块维度不再重复展示
     flow.innerHTML = avail.map(function (m) {
       return bdMetricCard(m, dim, pack[m.key] || []);
-    }).join('') + mfCard(date) + unavail.map(function (m) {
+    }).join('') + (dim === 'stock' ? mfCard(date) : '') + unavail.map(function (m) {
       return bdMetricCard(m, dim, pack[m.key] || []);
     }).join('');
   }
