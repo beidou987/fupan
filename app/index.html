@@ -409,7 +409,7 @@
   .ladder-table.hide-side .side-tag{display:none}
   .ladder-table.compact .l-row td{padding-top:3px;padding-bottom:3px}
 
-  /* 标记表单 */
+  /* 表单 */
   .field-label{display:block;font-size:12px;color:var(--muted);margin:10px 0 6px}
   .field-input,.field-textarea{width:100%;background:rgba(255,255,255,.04);border:1px solid var(--line-strong);border-radius:10px;color:var(--text);padding:11px 12px;font:inherit;font-size:13.5px;outline:none}
   .field-textarea{min-height:96px;resize:vertical;line-height:1.6}
@@ -785,7 +785,7 @@
 
     <section class="view" id="view-data" data-view="data" aria-label="大数据">
       <header class="app-header">
-        <div class="header-side"><button class="header-text-btn" type="button" data-action="marks">标记</button></div>
+        <div class="header-side"></div>
         <h1>大数据</h1>
         <div class="header-side end">
           <button class="icon-btn" type="button" data-action="share" aria-label="分享">
@@ -1006,7 +1006,6 @@
     share: '分享面板为演示入口',
     notice: '暂无新的系统通知',
     support: '在线客服为演示入口',
-    marks: '可在下方列表逐项添加标记',
     dragon: '查看龙虎榜口径说明'
   };
   document.addEventListener('click', function (event) {
@@ -1660,9 +1659,7 @@
     ladderFilter: '全部梯队',
     ladderCol: (window.REAL_DATA.ladder.dates || window.REAL_DATA.dates).slice(-1)[0],
     showSide: true,
-    compactRows: false,
-    markedDates: new Set(),
-    notes: {}
+    compactRows: false
   });
 
   /* ---------------- 大数据 ---------------- */
@@ -1955,19 +1952,6 @@
   }
 
   /* ---------------- 抽屉 ---------------- */
-  function openMarkSheet() {
-    const date = MF_DATES[store.get('mfIndex')] || MF_DATES[MF_DATES.length - 1];
-    const saved = store.get('notes')[date] || '';
-    UI.openSheet('标记复盘日',
-      '<p class="sheet-copy">把 ' + date + ' 标记为已复盘，并留一句盘后结论。</p>' +
-      '<label class="field-label" for="noteInput">复盘备注</label>' +
-      '<textarea class="field-textarea" id="noteInput" placeholder="例如：缩量反弹，芯片分歧，明日观察承接…">' + escapeHtml(saved) + '</textarea>' +
-      '<p class="field-hint">备注仅保存在当前会话；单文件在沙箱 iframe 中运行，不使用本地存储。</p>' +
-      '<div class="sheet-actions">' +
-      '<button class="btn primary" type="button" data-save-mark="' + date + '">保存标记</button>' +
-      '<button class="btn ghost" type="button" data-close-sheet>取消</button></div>');
-  }
-
   function openDragonSheet() {
     UI.openSheet('龙虎榜说明',
       '<p class="sheet-copy">龙虎榜为交易所盘后公开的席位买卖明细；表格中的“龙虎”侧标表示该股当日登上龙虎榜，不区分机构或游资席位。</p>' +
@@ -1988,7 +1972,6 @@
 
   let prevHandler = window.handleHeaderAction;
   window.handleHeaderAction = function (key, btn) {
-    if (key === 'marks') { openMarkSheet(); return true; }
     if (key === 'dragon') { openDragonSheet(); return true; }
     if (key === 'ladderSettings') { openLadderSettings(); return true; }
     return prevHandler ? prevHandler(key, btn) : false;
@@ -2046,18 +2029,6 @@
     const resetLadder = event.target.closest('[data-reset-ladder]');
     if (resetLadder) { store.set({ ladderFilter: '全部梯队', showSide: true, compactRows: false }); renderLadder(); openLadderSettings(); return; }
 
-    const saveMark = event.target.closest('[data-save-mark]');
-    if (saveMark) {
-      const input = document.getElementById('noteInput');
-      const notes = Object.assign({}, store.get('notes'));
-      notes[saveMark.dataset.saveMark] = input ? input.value : '';
-      const marked = store.get('markedDates');
-      marked.add(saveMark.dataset.saveMark);
-      store.set({ notes: notes, markedDates: marked });
-      UI.closeSheet();
-      UI.toast('已标记 ' + saveMark.dataset.saveMark + ' 为已复盘');
-      return;
-    }
   });
 
   renderMf();
@@ -2088,11 +2059,7 @@
   }
 
   function counts() {
-    return {
-      favorites: store.get('favorites').size,
-      notes: Object.keys(store.get('notes')).length,
-      marked: store.get('markedDates').size
-    };
+    return { favorites: store.get('favorites').size };
   }
 
   function renderMe() {
@@ -2236,42 +2203,6 @@
           '<div class="sheet-actions"><button class="btn ghost" type="button" data-close-sheet>去消息面看看</button></div>');
   }
 
-  function openNotes() {
-    const notes = store.get('notes');
-    const dates = Object.keys(notes).sort().reverse();
-    UI.openSheet('复盘笔记',
-      dates.length
-        ? dates.map(function (date) {
-            return '<article class="note-card"><header><time>' + date + '</time>' +
-              '<button class="edit" type="button" data-edit-note="' + date + '">编辑</button></header>' +
-              '<p>' + esc(notes[date] || '（空笔记）') + '</p></article>';
-          }).join('') + '<p class="field-hint">笔记仅保存在当前会话，刷新页面会清空。</p>'
-        : '<div class="empty" style="border:0;background:none"><strong>还没有复盘笔记</strong><span>在大数据页点“标记”，写下盘后结论并保存。</span></div>' +
-          '<div class="sheet-actions"><button class="btn ghost" type="button" data-close-sheet>知道了</button></div>');
-  }
-
-  function openMarked() {
-    const marked = Array.from(store.get('markedDates')).sort().reverse();
-    const notes = store.get('notes');
-    UI.openSheet('已标记交易日',
-      marked.length
-        ? marked.map(function (date) {
-            return '<article class="note-card"><header><time>' + date + '</time><span class="chip accent">已复盘</span></header>' +
-              '<p>' + esc(notes[date] || '已标记，暂无备注') + '</p></article>';
-          }).join('')
-        : '<div class="empty" style="border:0;background:none"><strong>还没有标记交易日</strong><span>在大数据页点“标记”，保存后可在这里回看。</span></div>' +
-          '<div class="sheet-actions"><button class="btn ghost" type="button" data-close-sheet>知道了</button></div>');
-  }
-
-  function openNoteEditor(date) {
-    const notes = store.get('notes');
-    UI.openSheet('编辑复盘笔记 · ' + date,
-      '<label class="field-label" for="noteEdit">盘后结论</label>' +
-      '<textarea class="field-textarea" id="noteEdit">' + esc(notes[date] || '') + '</textarea>' +
-      '<div class="sheet-actions"><button class="btn primary" type="button" data-save-note="' + date + '">保存</button>' +
-      '<button class="btn ghost" type="button" data-close-sheet>取消</button></div>');
-  }
-
   /* ---------------- 事件 ---------------- */
   document.addEventListener('click', function (event) {
     const loginBtn = event.target.closest('[data-me-login]');
@@ -2331,12 +2262,7 @@
     }
 
     const panel = event.target.closest('[data-me-panel]');
-    if (panel) {
-      if (panel.dataset.mePanel === 'favorites') openFavorites();
-      else if (panel.dataset.mePanel === 'notes') openNotes();
-      else openMarked();
-      return;
-    }
+    if (panel) { openFavorites(); return; }
 
     const openNewsBtn = event.target.closest('[data-open-news]');
     if (openNewsBtn) {
@@ -2344,20 +2270,6 @@
       return;
     }
 
-    const editNote = event.target.closest('[data-edit-note]');
-    if (editNote) { openNoteEditor(editNote.dataset.editNote); return; }
-
-    const saveNote = event.target.closest('[data-save-note]');
-    if (saveNote) {
-      const input = document.getElementById('noteEdit');
-      const notes = Object.assign({}, store.get('notes'));
-      notes[saveNote.dataset.saveNote] = input ? input.value : '';
-      store.set({ notes: notes });
-      renderMe();
-      UI.closeSheet();
-      UI.toast('笔记已保存');
-      return;
-    }
   });
 
   document.querySelectorAll('[data-view-link="me"]').forEach(function (btn) {
