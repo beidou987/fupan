@@ -945,10 +945,6 @@ def build(dates, raw):
         {"key": "hot", "title": "接力人气", "unit": "万热度", "available": True,
          "desc": "某概念中所有成分股人气排名的平均值，可能反映参与接力的情绪。"
                  "本页口径：以该概念当日涨停股为样本，取同花顺热度榜热度值求平均；热度榜只有当日快照。"},
-        {"key": "dde", "title": "dde 大单净额", "unit": "亿元", "available": False,
-         "why": "东财 push2（沙箱与 Actions 均 502）、同花顺（返回 401 且不拆大单）、雪球、腾讯、新浪均无此口径，点 ? 看已试过的源。",
-         "desc": "概念内成分股的大单资金净额合计，用于判断大资金是净买还是净卖。"
-                 "该指标口径未公开（同花顺个股「DDE 大单净额」为超大单+大单），本页暂无可用数据源。"},
     ]
     STOCK_METRICS = [
         {"key": "mainflow", "title": "主力净流入", "unit": "亿元", "available": bool(sflow_rows),
