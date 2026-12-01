@@ -434,16 +434,17 @@
   .tk-sec{margin-top:14px}
   .tk-sec-h{display:flex;align-items:baseline;gap:6px;font-size:12.5px;font-weight:600;color:var(--text);margin:0 0 6px}
   .tk-sec-h em{font-style:normal;font-size:10.5px;color:var(--dim);font-weight:400}
-  .tk-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;border:1px solid var(--line);border-radius:10px;background:rgba(255,255,255,.02)}
+  .tk-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;border:1px solid var(--line);border-radius:10px;background:#131d31}
   .tk-tbl{display:inline-block;min-width:100%}
   .tk-tr{display:flex;align-items:stretch;border-top:1px solid var(--line);min-width:max-content}
   .tk-tr:first-child{border-top:0}
   .tk-thead{background:rgba(255,255,255,.03)}
-  .c-stock{width:120px;flex:none;padding:6px 8px;display:flex;flex-direction:column;justify-content:center;gap:1px}
+  .tk-thead .c-stock,.tk-thead .c-buy{background:#18233a}
+  .c-stock{width:120px;flex:none;padding:6px 8px;display:flex;flex-direction:column;justify-content:center;gap:1px;position:sticky;left:0;z-index:2;background:#131d31}
   .c-stock i{font-style:normal;font-size:9.5px;color:var(--dim)}
   .c-stock b{font-size:11.5px;color:var(--text);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .c-stock em{font-style:normal;font-size:9.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .c-buy{width:96px;flex:none;padding:6px 8px;display:flex;flex-direction:column;justify-content:center;gap:1px;border-left:1px solid var(--line)}
+  .c-buy{width:84px;flex:none;padding:6px 8px;display:flex;flex-direction:column;justify-content:center;gap:1px;border-left:1px solid var(--line);position:sticky;left:120px;z-index:2;background:#131d31;border-right:1px solid var(--line-strong)}
   .c-buy b{font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
   .c-buy em{font-style:normal;font-size:9.5px;color:var(--dim)}
   .c-ret{width:46px;flex:none;display:flex;align-items:center;justify-content:center;font-size:10.5px;font-variant-numeric:tabular-nums;border-left:1px solid var(--line)}
@@ -454,6 +455,7 @@
   .c-ret.flat{color:var(--muted)}
   .c-ret.is-na{color:rgba(255,255,255,.22)}
   .tk-mean{background:rgba(255,255,255,.03)}
+  .tk-mean .c-stock,.tk-mean .c-buy{background:#172135}
   .tk-mean .c-stock b{font-size:10.5px;color:var(--muted);font-weight:600}
   .tk-mean .c-ret{font-weight:600}
   .me-logout{margin-top:8px;font-size:11.5px;color:var(--accent-2);min-height:28px}
@@ -2208,7 +2210,7 @@
     var HS = [];
     for (var i = 1; i <= 21; i++) HS.push(i);
     var p = T.progress;
-    var state = { day: '' };
+    var state = { day: 'ALL' };
     function fmt(v) { return (v > 0 ? '+' : '') + Number(v).toFixed(2); }
     function clsOf(v) { return v > 0 ? 'up' : (v < 0 ? 'down' : 'flat'); }
     function dayList() {
@@ -2218,20 +2220,18 @@
       days.reverse();
       return days;
     }
-    function currentDay() {
-      var asc = dayList().slice().reverse();
-      var okDay = asc.filter(function (d) {
-        return T.signals.some(function (r) { return r.d === d && r.status === 'ok'; });
-      })[0];
-      return state.day || okDay || asc[0];
-    }
+    function currentDay() { return state.day; }
     function secs(day) {
+      var all = day === 'ALL';
       return T.metrics.map(function (m) {
-        var rows = T.signals.filter(function (r) { return r.d === day && r.m === m.key; })
-          .sort(function (a, b) { return a.rank - b.rank; });
+        var rows = T.signals.filter(function (r) { return r.m === m.key && (all || r.d === day); })
+          .sort(function (a, b) {
+            if (all && a.d !== b.d) return a.d < b.d ? -1 : 1;
+            return a.rank - b.rank;
+          });
         if (!rows.length) {
           return '<section class="tk-sec"><div class="tk-sec-h">' + esc(m.title) +
-            '<em>当日该指标无信号</em></div></section>';
+            '<em>' + (all ? '还没有该指标信号' : '当日该指标无信号') + '</em></div></section>';
         }
         var th = '<div class="tk-tr tk-thead"><span class="c-stock">股票</span><span class="c-buy">买入</span>' +
           HS.map(function (n) { return '<span class="c-ret">T+' + n + '</span>'; }).join('') + '</div>';
@@ -2242,10 +2242,12 @@
             if (v == null) return '<span class="c-ret is-na">·</span>';
             return '<span class="c-ret ' + clsOf(v) + '">' + fmt(v) + '</span>';
           }).join('');
-          return '<div class="tk-tr"><span class="c-stock"><i>' + r.rank + '</i><b>' + esc(r.name) + '</b><em>' +
-            r.code + (tag ? ' · ' + tag : '') + '</em></span>' +
+          var sub = all ? (r.d.slice(5) + ' ' + r.code) : r.code;
+          var buySub = (r.entryDate ? r.entryDate.slice(5) : '待定') + (tag ? ' ' + tag : '');
+          return '<div class="tk-tr"><span class="c-stock"><i>' + r.rank + '</i><b>' + esc(r.name) + '</b><em title="' + sub + '">' +
+            sub + '</em></span>' +
             '<span class="c-buy"><b>' + (r.entry == null ? '—' : Number(r.entry).toFixed(2)) + '</b><em>' +
-            (r.entryDate ? r.entryDate.slice(5) : '待定') + '</em></span>' + cells + '</div>';
+            buySub + '</em></span>' + cells + '</div>';
         }).join('');
         var avgs = HS.map(function (n) {
           var vals = [];
@@ -2259,23 +2261,25 @@
         var okN = rows.filter(function (r) { return r.status === 'ok'; }).length;
         var mean = '<div class="tk-tr tk-mean"><span class="c-stock"><b>均值</b></span><span class="c-buy"><em>已到期 ' +
           okN + ' 只</em></span>' + avgs + '</div>';
-        return '<section class="tk-sec"><div class="tk-sec-h">' + esc(m.title) + '<em>' + rows.length + ' 只 · 单位 %</em></div>' +
+        return '<section class="tk-sec"><div class="tk-sec-h">' + esc(m.title) + '<em>' + rows.length + ' 只' +
+          (all ? ' · ' + dayList().length + ' 个信号日' : '') + ' · 单位 %</em></div>' +
           '<div class="tk-scroll"><div class="tk-tbl">' + th + body + mean + '</div></div></section>';
       }).join('');
     }
     function render() {
       var day = currentDay();
       var pct = Math.min(p.signalDays / p.targetDays * 100, 100);
-      var chips = dayList().map(function (d) {
-        return '<button class="tk-day' + (d === day ? ' is-on' : '') + '" type="button" data-tk-day="' + d + '">' + d.slice(5) + '</button>';
-      }).join('');
+      var chips = '<button class="tk-day' + (day === 'ALL' ? ' is-on' : '') + '" type="button" data-tk-day="ALL">全部</button>' +
+        dayList().map(function (d) {
+          return '<button class="tk-day' + (d === day ? ' is-on' : '') + '" type="button" data-tk-day="' + d + '">' + d.slice(5) + '</button>';
+        }).join('');
       return '<div class="tk-wrap">' +
         '<div class="tk-prog"><b>' + p.signalDays + ' / ' + p.targetDays + '</b> 个信号日<span>最新可算 T+' + p.maxHorizon + '</span></div>' +
         '<div class="tk-bar"><i style="width:' + pct + '%"></i></div>' +
         '<p class="sheet-copy" style="margin-top:10px">共 ' + p.signals + ' 条信号（' + p.stocks + ' 只股票）· 已到期 ' + p.okSignals +
         ' 条 · 一字板买不进 ' + p.noFill + ' 条 · 待买入 ' + p.pending + ' 条</p>' +
         '<div class="tk-days">' + chips + '</div>' + secs(day) +
-        '<p class="field-hint" style="margin-top:12px">左右滑动看 T+1 到 T+21；「·」表示该持有期还没到期。买入价 = 信号次日开盘价（前复权），收益按买入后第 N 个交易日收盘计算，未扣费；一字板买不进的不计入统计。满 22 个交易日才有 T+21。</p>' +
+        '<p class="field-hint" style="margin-top:12px">默认列全部信号日（早的在上，有收益的在前）；点上方日期只看当天。左右滑动看 T+1 到 T+21，「·」表示还没到期。买入价 = 信号次日开盘价（前复权），收益按买入后第 N 个交易日收盘计算，未扣费；一字板买不进的不计入统计。满 22 个交易日才有 T+21。</p>' +
         '<div class="sheet-actions"><button class="btn ghost" type="button" data-close-sheet>知道了</button></div>' +
       '</div>';
     }
