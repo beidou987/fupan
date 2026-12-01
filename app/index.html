@@ -2219,17 +2219,20 @@
       return days;
     }
     function currentDay() {
-      var days = dayList();
-      var okDay = days.filter(function (d) {
+      var asc = dayList().slice().reverse();
+      var okDay = asc.filter(function (d) {
         return T.signals.some(function (r) { return r.d === d && r.status === 'ok'; });
       })[0];
-      return state.day || okDay || days[0];
+      return state.day || okDay || asc[0];
     }
     function secs(day) {
       return T.metrics.map(function (m) {
         var rows = T.signals.filter(function (r) { return r.d === day && r.m === m.key; })
           .sort(function (a, b) { return a.rank - b.rank; });
-        if (!rows.length) return '';
+        if (!rows.length) {
+          return '<section class="tk-sec"><div class="tk-sec-h">' + esc(m.title) +
+            '<em>当日该指标无信号</em></div></section>';
+        }
         var th = '<div class="tk-tr tk-thead"><span class="c-stock">股票</span><span class="c-buy">买入</span>' +
           HS.map(function (n) { return '<span class="c-ret">T+' + n + '</span>'; }).join('') + '</div>';
         var body = rows.map(function (r) {
