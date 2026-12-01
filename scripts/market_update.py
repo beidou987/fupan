@@ -102,16 +102,20 @@ TOPIC_ALLOW = [
 
 # ---------------------------------------------------------------- 基础工具
 def get_json(url, params, tries=3):
+    """带指数退避的取数。5xx/超时/断连都重试，4xx 属于参数或权限问题，重试无意义。"""
     last = None
-    for _ in range(tries):
+    for i in range(tries):
         try:
             r = S.get(url, params=params, timeout=20)
             if r.status_code == 200:
                 return r.json()
             last = "HTTP %s" % r.status_code
+            if r.status_code in (400, 401, 403, 404):
+                break
         except Exception as exc:  # noqa: BLE001
             last = str(exc)
-        time.sleep(0.6)
+        if i + 1 < tries:
+            time.sleep(1.0 * (2.5 ** i))
     raise RuntimeError("%s -> %s" % (url, last))
 
 
@@ -287,14 +291,29 @@ def index_klines(beg, end):
         print("    东财指数日线不可用（%s），改用腾讯行情" % exc)
         DEGRADED.append("指数日线改由腾讯行情提供")
         out, calendar = {}, set()
-        for code, secid in INDEX_SECIDS.items():
-            series = tencent_kline(secid, 90)
-            filtered = {k: v for k, v in series.items() if beg <= k.replace("-", "") <= end}
-            out[code] = filtered
-            calendar |= set(filtered)
-        if not calendar:
-            raise RuntimeError("腾讯指数日线也为空")
-        return out, sorted(calendar)
+        try:
+            for code, secid in INDEX_SECIDS.items():
+                series = tencent_kline(secid, 90)
+                filtered = {k: v for k, v in series.items() if beg <= k.replace("-", "") <= end}
+                out[code] = filtered
+                calendar |= set(filtered)
+            if not calendar:
+                raise RuntimeError("腾讯指数日线也为空")
+            return out, sorted(calendar)
+        except Exception as exc2:  # noqa: BLE001
+            # 东财 push2his 断连 + 腾讯 501 同时段出现过：用本地历史快照兜底，不让整趟更新失败
+            print("    腾讯指数日线不可用（%s），改用本地历史快照" % exc2)
+            DEGRADED.append("指数日线沿用上次快照，指数涨跌幅可能未更新")
+            snap = os.path.join(RAW, "index-klines.json")
+            if not os.path.exists(snap):
+                raise
+            out = json.load(open(snap, encoding="utf-8"))
+            calendar = set()
+            for code, series in out.items():
+                calendar |= {k for k in series if beg <= k.replace("-", "") <= end}
+            if not calendar:
+                raise
+            return out, sorted(calendar)
 
 
 def concept_universe():
@@ -377,9 +396,16 @@ def kline(secid, beg, end):
         if not out:
             raise RuntimeError("东财日线为空")
         return out
-    except Exception:  # noqa: BLE001
-        series = tencent_kline(secid, 90)
-        return {k: v for k, v in series.items() if beg <= k.replace("-", "") <= end}
+    except Exception as first_err:  # noqa: BLE001
+        try:
+            series = tencent_kline(secid, 90)
+            return {k: v for k, v in series.items() if beg <= k.replace("-", "") <= end}
+        except Exception as second_err:  # noqa: BLE001
+            # 东财断连 + 腾讯 501 同时发生时不抛异常，交由上层沿用本地历史，避免整趟失败
+            print("    日线双源失败 %s（东财 %s / 腾讯 %s），沿用本地历史"
+                  % (secid, first_err, second_err))
+            DEGRADED.append("部分个股日线沿用上次快照（%s）" % secid)
+            return {}
 
 
 def billboard(date):
@@ -1174,9 +1200,24 @@ def run_online(dates):
     pools = {}
     for d in dates:
         tc, pool = zt_pool(d.replace("-", ""))
-        pools[d] = {"tc": tc, "pool": pool}
-        print("    %s 涨停 %d 家 / 明细 %d 行" % (d, tc, len(pool)))
-        atomic_write(os.path.join(RAW, "zt-%s.json" % d), json.dumps(pools[d], ensure_ascii=False))
+        # 防回退：上游某天只回部分明细时，保留已经落盘的更完整快照，避免历史越跑越少
+        oldp = os.path.join(RAW, "zt-%s.json" % d)
+        keep_old = False
+        if os.path.exists(oldp):
+            try:
+                old = json.load(open(oldp, encoding="utf-8"))
+                if len(old.get("pool") or []) > len(pool):
+                    print("    %s 东财明细 %d 行 < 已有 %d 行，保留旧快照"
+                          % (d, len(pool), len(old["pool"])))
+                    DEGRADED.append("%s 东财涨停池明细沿用上次更完整的快照" % d)
+                    pools[d] = old
+                    keep_old = True
+            except Exception:                                  # noqa: BLE001
+                pass
+        if not keep_old:
+            pools[d] = {"tc": tc, "pool": pool}
+            print("    %s 涨停 %d 家 / 明细 %d 行" % (d, tc, len(pool)))
+            atomic_write(os.path.join(RAW, "zt-%s.json" % d), json.dumps(pools[d], ensure_ascii=False))
 
     stocks = {}
     for d, p in pools.items():
@@ -1251,6 +1292,20 @@ def run_online(dates):
             except Exception as exc:  # noqa: BLE001
                 print("    个股日线失败", code, exc)
                 stock_series[code] = {}
+    # 单只股票取不到日线时，用上一次的序列补齐，避免该股在梯队/成交额上凭空消失
+    sp = os.path.join(RAW, "stock-klines.json")
+    if os.path.exists(sp):
+        try:
+            old_series = json.load(open(sp, encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            old_series = {}
+        filled = 0
+        for code, series in stock_series.items():
+            if not series and old_series.get(code):
+                stock_series[code] = old_series[code]
+                filled += 1
+        if filled:
+            print("    个股日线沿用上次快照 %d 只" % filled)
     atomic_write(os.path.join(RAW, "stock-klines.json"), json.dumps(stock_series, ensure_ascii=False))
 
     print("7/8 龙虎榜 %s" % ", ".join(dates))

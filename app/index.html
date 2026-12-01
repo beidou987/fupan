@@ -8,6 +8,7 @@
 <meta name="apple-mobile-web-app-title" content="盘感罗盘">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="manifest.webmanifest">
+<link rel="preload" href="data.js" as="script">
 <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -464,7 +465,6 @@
 #bootSplash{position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:#0b0e14;color:#8b95a5;font-size:13px;letter-spacing:.06em}
 #bootSplash b{color:#e8edf5;font-size:20px;letter-spacing:.18em}
 #bootSplash .splash-tag{font-style:normal;color:#5c6a80;font-size:11px;letter-spacing:.12em}
-#bootSplash i{display:block;width:26px;height:26px;border-radius:50%;border:2px solid #2a3444;border-top-color:#e2544c;animation:bootspin .8s linear infinite}
 @keyframes bootspin{to{transform:rotate(360deg)}}
 .is-ready #bootSplash{display:none}
 .is-data-missing #bootSplash i{display:none}
@@ -667,10 +667,22 @@
     .bd-flow .bd-card{padding:12px 34px 14px}
   }
 
+  /* 启动页骨架条（首屏占位） */
+  #bootSplash > i{display:block;width:26px;height:26px;border-radius:50%;border:2px solid #2a3444;border-top-color:#e2544c;animation:bootspin .8s linear infinite}
+  .splash-bars{display:flex;flex-direction:column;gap:6px;width:170px;margin-top:6px}
+  .splash-bars i{display:block;height:8px;border-radius:4px;background:linear-gradient(90deg,#182135,#243049,#182135);background-size:200% 100%;animation:shimmer 1.2s linear infinite;opacity:.9}
+  .splash-bars i:nth-child(2){width:82%}
+  .splash-bars i:nth-child(3){width:64%}
+  @keyframes shimmer{0%{background-position:0 0}100%{background-position:-200% 0}}
+  /* 弹层里的清单 */
+  .sheet-list{margin:6px 0 0;padding-left:18px;font-size:12.5px;color:var(--muted);line-height:1.7}
+  .sheet-list li{margin:2px 0}
+  .sheet-list b{color:#dfe7f5;font-weight:600}
+
 </style>
 </head>
 <body>
-<div id="bootSplash"><b>盘感罗盘</b><i></i><span>正在载入行情数据</span><em class="splash-tag">消息定方向，梯队看高度</em></div>
+<div id="bootSplash"><b>盘感罗盘</b><i></i><span>正在载入行情数据</span><div class="splash-bars" aria-hidden="true"><i></i><i></i><i></i></div><em class="splash-tag">消息定方向，梯队看高度</em></div>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
   <defs>
@@ -2114,6 +2126,7 @@
       { key: 'share', icon: 'i-share', title: 'App分享', chev: true },
       { key: 'hide', icon: 'i-eye', title: '直播/短视频创作模式', sub: '隐藏个股名称/代码', state: hide ? '已隐藏' : '不隐藏', on: hide },
       { key: 'faq', icon: 'i-info', title: '常见问题', chev: true },
+      { key: 'quality', icon: 'i-check', title: '数据完整性', sub: '数据时点、来源与本次缺口', chev: true },
       { key: 'disclaimer', icon: 'i-note', title: '使用声明', chev: true },
       { key: 'about', icon: 'i-shield', title: '关于我们', chev: true }
     ];
@@ -2186,6 +2199,24 @@
       '<div class="faq-item"><b>个股名称为什么是编号？</b><p>本版使用真实个股名称与代码对应的公开行情数据，仅用于历史复盘，不构成投资建议。</p></div>' +
       '<div class="faq-item"><b>刷新后收藏和笔记去哪了？</b><p>为保护隐私，收藏、笔记与登录状态只保留在当前页面会话，不上传服务器。</p></div>' +
       '<div class="faq-item"><b>能否用于实盘决策？</b><p>不能。历史数据与排名不构成投资建议，请以交易所与券商正式数据为准。</p></div>' +
+      '<div class="sheet-actions"><button class="btn ghost" type="button" data-close-sheet>知道了</button></div>');
+  }
+
+  function openQuality() {
+    const D = window.REAL_DATA || {};
+    const gaps = D.gaps || [];
+    const src = (D.sources || []).map(function (s) {
+      return '<li><b>' + esc(s.name) + '</b> · ' + esc(s.detail || '') + '</li>';
+    }).join('');
+    const gapHtml = gaps.length
+      ? '<ul class="sheet-list">' + gaps.map(function (g) { return '<li>' + esc(g) + '</li>'; }).join('') + '</ul>'
+      : '<p class="sheet-copy">本次运行未记录数据缺口。</p>';
+    const gen = String(D.generatedAt || '').replace('T', ' ').slice(0, 16);
+    UI.openSheet('数据完整性',
+      '<p class="sheet-copy">数据日期 <b>' + esc(D.dataDate || '—') + '</b> · 生成于 ' + esc(gen || '—') + '</p>' +
+      '<p class="sheet-copy" style="margin-top:12px"><b>数据来源</b></p>' + (src ? '<ul class="sheet-list">' + src + '</ul>' : '') +
+      '<p class="sheet-copy" style="margin-top:12px"><b>本次缺口</b></p>' + gapHtml +
+      '<p class="sheet-copy" style="margin-top:10px;color:var(--dim);font-size:11.5px">缺口为上游接口限制或当日未公布，不代表页面算错；下次运行会自动补齐能补的部分。</p>' +
       '<div class="sheet-actions"><button class="btn ghost" type="button" data-close-sheet>知道了</button></div>');
   }
 
@@ -2288,6 +2319,7 @@
       else if (key === 'share') openShare();
       else if (key === 'faq') openFaq();
       else if (key === 'disclaimer') openDisclaimer();
+      else if (key === 'quality') openQuality();
       else if (key === 'about') openAbout();
       else if (key === 'hide') {
         const next = !store.get('hideStock');
