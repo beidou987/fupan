@@ -929,10 +929,6 @@ def build(dates, raw):
     flow_date, flow_rows = pick_flow(flow)
     sflow_date, sflow_rows = pick_flow(sflow)
     BIGDATA_METRICS = [
-        {"key": "dde", "title": "dde 大单净额", "unit": "亿元", "available": False,
-         "why": "东财 push2（沙箱与 Actions 均 502）、同花顺（返回 401 且不拆大单）、雪球、腾讯、新浪均无此口径，点 ? 看已试过的源。",
-         "desc": "概念内成分股的大单资金净额合计，用于判断大资金是净买还是净卖。"
-                 "该指标口径未公开（同花顺个股「DDE 大单净额」为超大单+大单），本页暂无可用数据源。"},
         {"key": "mainflow", "title": "主力净流入", "unit": "亿元", "available": bool(flow_rows),
          "why": "本次运行未取到同花顺概念资金流（抓取步骤失败、未安装 playwright，或当日尚未收盘），下次运行补全。",
          "desc": "该概念所有成分股当日资金净额合计（流入 − 流出），正值越大说明资金越偏进攻。"
@@ -949,11 +945,12 @@ def build(dates, raw):
         {"key": "hot", "title": "接力人气", "unit": "万热度", "available": True,
          "desc": "某概念中所有成分股人气排名的平均值，可能反映参与接力的情绪。"
                  "本页口径：以该概念当日涨停股为样本，取同花顺热度榜热度值求平均；热度榜只有当日快照。"},
+        {"key": "dde", "title": "dde 大单净额", "unit": "亿元", "available": False,
+         "why": "东财 push2（沙箱与 Actions 均 502）、同花顺（返回 401 且不拆大单）、雪球、腾讯、新浪均无此口径，点 ? 看已试过的源。",
+         "desc": "概念内成分股的大单资金净额合计，用于判断大资金是净买还是净卖。"
+                 "该指标口径未公开（同花顺个股「DDE 大单净额」为超大单+大单），本页暂无可用数据源。"},
     ]
     STOCK_METRICS = [
-        {"key": "dde", "title": "dde 大单净额", "unit": "亿元", "available": False,
-         "why": "东财 push2（沙箱与 Actions 均 502）、同花顺（只给净额不拆大单）、雪球、腾讯、新浪均无此口径，点 ? 看已试过的源。",
-         "desc": "该股当日大单资金净额，用来判断大资金是净买还是净卖。该指标口径未公开，本页暂无可用数据源。"},
         {"key": "mainflow", "title": "主力净流入", "unit": "亿元", "available": bool(sflow_rows),
          "why": "本次运行未取到同花顺个股资金流（抓取失败或当日尚未收盘），下次运行补全。",
          "desc": "单只股票当日资金净额（流入 − 流出），全部委托口径，不是「大单」口径；"
@@ -967,6 +964,9 @@ def build(dates, raw):
          "desc": "该股当日涨停封单金额，封单越大说明承接越坚决，取自同花顺涨停池封单额字段。"},
         {"key": "hot", "title": "接力人气", "unit": "万热度", "available": True,
          "desc": "该股在同花顺热度榜的热度值，越高说明当日关注度越高；热度榜只有当日快照。"},
+        {"key": "dde", "title": "dde 大单净额", "unit": "亿元", "available": False,
+         "why": "东财 push2（沙箱与 Actions 均 502）、同花顺（只给净额不拆大单）、雪球、腾讯、新浪均无此口径，点 ? 看已试过的源。",
+         "desc": "该股当日大单资金净额，用来判断大资金是净买还是净卖。该指标口径未公开，本页暂无可用数据源。"},
     ]
     bigdata = {"dates": [], "metrics": BIGDATA_METRICS, "stockMetrics": STOCK_METRICS,
                "byDate": {}, "flowDate": flow_date, "stockFlowDate": sflow_date}
