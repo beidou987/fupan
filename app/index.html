@@ -2280,8 +2280,7 @@
           var buySub = (r.entryDate ? r.entryDate.slice(5) : '待定') + (tag ? ' ' + tag : '');
           var mc = r.mcap == null
             ? '<span class="c-mcap"><b>—</b><em>亿</em></span>'
-            : '<span class="c-mcap"><b>' + (r.mcap >= 1000 ? (r.mcap / 10000).toFixed(1) + '万亿' : Number(r.mcap).toFixed(1)) +
-              '</b><em>' + (r.mcap >= 1000 ? '' : '亿') + '</em></span>';
+            : '<span class="c-mcap"><b>' + Number(r.mcap).toFixed(1) + '</b><em>亿</em></span>';
           var tot = r.totalRet == null
             ? '<span class="c-total is-na">·</span>'
             : '<span class="c-total ' + clsOf(r.totalRet) + '">' + fmt(r.totalRet) + '<em style="font-size:9px;color:var(--dim);margin-left:2px">T+' +
