@@ -167,7 +167,7 @@
   /* 底部导航 */
   .tabbar{
     position:fixed;left:50%;bottom:0;transform:translateX(-50%);z-index:45;width:100%;max-width:560px;
-    display:grid;grid-template-columns:repeat(5,1fr);align-items:end;
+    display:grid;grid-template-columns:repeat(6,1fr);align-items:end;
     padding:6px 4px calc(6px + env(safe-area-inset-bottom));
     background:rgba(5,9,18,.94);border-top:1px solid var(--line);
     -webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);
@@ -878,6 +878,15 @@
       </div>
     </section>
 
+    <section class="view" id="view-track" data-view="track" aria-label="数据跟踪">
+      <header class="app-header">
+        <div class="header-side"></div>
+        <h1>数据跟踪</h1>
+        <div class="header-side end"></div>
+      </header>
+      <div class="view-body" id="trackBody"></div>
+    </section>
+
     <section class="view" id="view-ladder" data-view="ladder" aria-label="涨停梯队">
       <header class="app-header">
         <div class="header-side"><button class="header-text-btn" type="button" data-action="dragon">龙虎榜</button></div>
@@ -927,6 +936,9 @@
     </button>
     <button class="tab" type="button" data-view-link="data" aria-selected="false">
       <svg class="icon"><use href="#i-data"/></svg><span>大数据</span>
+    </button>
+    <button class="tab" type="button" data-view-link="track" aria-selected="false">
+      <svg class="icon"><use href="#i-calendar"/></svg><span>数据跟踪</span>
     </button>
     <button class="tab" type="button" data-view-link="ladder" aria-selected="false">
       <svg class="icon"><use href="#i-ladder"/></svg><span>连板梯队</span>
@@ -984,7 +996,7 @@
     sectorSort: 'board'
   });
 
-  const VIEW_TITLES = { news: '消息面', sectors: '题材轮动', data: '大数据', ladder: '涨停梯队', me: '会员中心' };
+  const VIEW_TITLES = { news: '消息面', sectors: '题材轮动', data: '大数据', track: '数据跟踪', ladder: '涨停梯队', me: '会员中心' };
   const views = Array.prototype.slice.call(document.querySelectorAll('.view'));
   const tabs = Array.prototype.slice.call(document.querySelectorAll('[data-view-link]'));
 
@@ -998,6 +1010,10 @@
       tab.setAttribute('aria-selected', String(tab.dataset.viewLink === name));
     });
     document.title = VIEW_TITLES[name] + ' · 盘感罗盘';
+    if (name === 'track') {
+      var tb = document.getElementById('trackBody');
+      if (tb && !tb.dataset.ready) renderTrack();
+    }
     var fabEl = document.getElementById('refreshFab');
     if (fabEl) fabEl.hidden = name !== 'news';
     window.scrollTo({ top: 0, behavior: 'auto' });
@@ -2165,7 +2181,6 @@
       { key: 'invite', icon: 'i-ticket', title: '邀请码/兑换码', sub: '参加活动，免费体验', chev: true },
       { key: 'faq', icon: 'i-info', title: '常见问题', chev: true },
       { key: 'quality', icon: 'i-check', title: '数据完整性', sub: '数据时点、来源与本次缺口', chev: true },
-      { key: 'track', icon: 'i-calendar', title: '数据跟踪', sub: '次日开盘买入 · 追踪 T+0 至 T+21', chev: true },
       { key: 'disclaimer', icon: 'i-note', title: '使用声明', chev: true },
       { key: 'about', icon: 'i-shield', title: '关于我们', chev: true }
     ];
@@ -2230,12 +2245,13 @@
       '<div class="sheet-actions"><button class="btn ghost" type="button" data-close-sheet>知道了</button></div>');
   }
 
-  function openTrack() {
+  function renderTrack() {
+    var box = document.getElementById('trackBody');
+    if (!box) return;
     var T = window.TRACK_DATA;
     if (!T || !T.signals || !T.signals.length) {
-      UI.openSheet('数据跟踪',
-        '<p class="sheet-copy">还没有可跟踪的信号。等大数据页生成当日榜单后，这里会从次日开盘价开始计算 T+1 到 T+21 的收益。</p>' +
-        '<div class="sheet-actions"><button class="btn ghost" type="button" data-close-sheet>知道了</button></div>');
+      box.innerHTML = '<p class="sheet-copy">还没有可跟踪的信号。等大数据页生成当日榜单后，这里会从次日开盘价开始计算 T+1 到 T+21 的收益。</p>';
+      box.dataset.ready = '1';
       return;
     }
     var HS = [0];
@@ -2412,16 +2428,17 @@
         ' 条 · 一字板买不进 ' + p.noFill + ' 条 · 待买入 ' + p.pending + ' 条</p>' +
         chips + secs(day) +
         '<p class="field-hint" style="margin-top:12px">默认列全部信号日（早的在上，有收益的在前）；点上方日期只看当天。左右滑动看 T+0 到 T+21，「·」表示还没到期。流通市值取自腾讯快照（亿元），总盈利是买入价到最新收盘的累计收益（后面小字是已持有的交易日数）。T+0 是买入当日收盘的浮动收益，A 股当日不能卖出，仅供参考。买入价 = 信号次日开盘价（前复权），收益按买入后第 N 个交易日收盘计算，未扣费；一字板买不进的不计入统计。满 22 个交易日才有 T+21。</p>' +
-        '<div class="sheet-actions"><button class="btn ghost" type="button" data-close-sheet>知道了</button></div>' +
       '</div>';
     }
-    UI.openSheet('数据跟踪', '<div id="tkRoot"></div>');
-    var root = document.getElementById('tkRoot');
-    function paint() { root.innerHTML = render(); }
-    root.addEventListener('click', function (e) {
-      var d = e.target.closest('[data-tk-day]');
-      if (d) { state.day = d.dataset.tkDay; paint(); }
-    });
+    function paint() { box.innerHTML = render(); }
+    if (!box.dataset.bound) {
+      box.addEventListener('click', function (e) {
+        var d = e.target.closest('[data-tk-day]');
+        if (d) { state.day = d.dataset.tkDay; paint(); }
+      });
+      box.dataset.bound = '1';
+    }
+    box.dataset.ready = '1';
     paint();
   }
 
@@ -2518,7 +2535,6 @@
       else if (key === 'faq') openFaq();
       else if (key === 'disclaimer') openDisclaimer();
       else if (key === 'quality') openQuality();
-      else if (key === 'track') openTrack();
       else if (key === 'about') openAbout();
       return;
     }
