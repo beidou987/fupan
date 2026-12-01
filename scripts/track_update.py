@@ -27,6 +27,7 @@ import time
 from datetime import datetime
 
 import requests
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP = os.path.join(ROOT, "app")
@@ -42,7 +43,7 @@ FEE = 0.12  # 双边费用（%）
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
 
 
-def get_json(url, tries=2, timeout=12):
+def get_json(url, tries=1, timeout=8):
     last = None
     for i in range(tries):
         try:
@@ -112,6 +113,35 @@ def fetch_bars(code):
         except Exception:  # noqa: BLE001
             continue
     return None, None
+
+
+FETCH_BUDGET = 300  # 秒；超过后余下股票跳过，避免 Actions 被上游 501 拖死
+
+
+def fetch_many(codes, cache):
+    """并发抓日线（8 线程），单只最多走 2 个源、每次 8s，整体最多 5 分钟。"""
+    fetched, failed = 0, []
+    started = time.time()
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        futures = {pool.submit(fetch_bars, c): c for c in codes}
+        for fut in as_completed(futures):
+            code, bars, adj = None, None, None
+            try:
+                code, (bars, adj) = futures[fut], fut.result()
+            except Exception:  # noqa: BLE001
+                failed.append(futures[fut])
+                continue
+            if not bars or time.time() - started > FETCH_BUDGET:
+                failed.append(code)
+                continue
+            merged = dict(cache.get(code) or {})
+            merged.update(bars)
+            keep = sorted(merged)[-KEEP_DAYS:]
+            cache[code] = {d: merged[d] for d in keep}
+            if adj == "none":
+                cache.setdefault("_adj", {})[code] = "none"
+            fetched += 1
+    return fetched, failed
 
 
 def collect_signals(data):
@@ -238,19 +268,7 @@ def main(argv):
     fetched, failed = 0, []
 
     if not offline:
-        for code in codes:
-            bars, adj = fetch_bars(code)
-            if not bars:
-                failed.append(code)
-                continue
-            # 合并进缓存，只留最近 KEEP_DAYS 个交易日
-            merged = dict(cache.get(code) or {})
-            merged.update(bars)
-            keep = sorted(merged)[-KEEP_DAYS:]
-            cache[code] = {d: merged[d] for d in keep}
-            if adj == "none":
-                cache.setdefault("_adj", {}).setdefault(code, "none")
-            fetched += 1
+        fetched, failed = fetch_many(codes, cache)
 
     # 落盘缓存
     os.makedirs(RAW, exist_ok=True)
