@@ -2341,6 +2341,16 @@
       });
       return html + '</tbody></table></div>';
     }
+    function chipsHtml(day) {
+      return '<div class="tk-days">' +
+        '<button class="tk-day tk-ins-btn' + (day === 'INSIGHT' ? ' is-on' : '') +
+        '" type="button" data-tk-day="INSIGHT">洞察分析</button>' +
+        '<button class="tk-day' + (day === 'ALL' ? ' is-on' : '') + '" type="button" data-tk-day="ALL">全部</button>' +
+        dayList().map(function (d) {
+          return '<button class="tk-day' + (d === day ? ' is-on' : '') + '" type="button" data-tk-day="' + d + '">' +
+            d.slice(5) + '</button>';
+        }).join('') + '</div>';
+    }
     function insightHtml() {
       var I = T.insight;
       if (!I || !I.sample) return '<p class="sheet-copy">还没有可分析的信号。</p>';
@@ -2393,20 +2403,15 @@
     }
     function render() {
       var day = currentDay();
-      if (day === 'INSIGHT') return insightHtml();
+      if (day === 'INSIGHT') return '<div class="tk-wrap">' + chipsHtml(day) + insightHtml() + '</div>';
       var pct = Math.min(p.signalDays / p.targetDays * 100, 100);
-      var chips = '<button class="tk-day tk-ins-btn' + (day === 'INSIGHT' ? ' is-on' : '') +
-        '" type="button" data-tk-day="INSIGHT">洞察分析</button>' +
-        '<button class="tk-day' + (day === 'ALL' ? ' is-on' : '') + '" type="button" data-tk-day="ALL">全部</button>' +
-        dayList().map(function (d) {
-          return '<button class="tk-day' + (d === day ? ' is-on' : '') + '" type="button" data-tk-day="' + d + '">' + d.slice(5) + '</button>';
-        }).join('');
+      var chips = chipsHtml(day);
       return '<div class="tk-wrap">' +
         '<div class="tk-prog"><b>' + p.signalDays + ' / ' + p.targetDays + '</b> 个信号日<span>最新可算 T+' + p.maxHorizon + '</span></div>' +
         '<div class="tk-bar"><i style="width:' + pct + '%"></i></div>' +
         '<p class="sheet-copy" style="margin-top:10px">共 ' + p.signals + ' 条信号（' + p.stocks + ' 只股票）· 已到期 ' + p.okSignals +
         ' 条 · 一字板买不进 ' + p.noFill + ' 条 · 待买入 ' + p.pending + ' 条</p>' +
-        '<div class="tk-days">' + chips + '</div>' + secs(day) +
+        chips + secs(day) +
         '<p class="field-hint" style="margin-top:12px">默认列全部信号日（早的在上，有收益的在前）；点上方日期只看当天。左右滑动看 T+0 到 T+21，「·」表示还没到期。流通市值取自腾讯快照（亿元），总盈利是买入价到最新收盘的累计收益（后面小字是已持有的交易日数）。T+0 是买入当日收盘的浮动收益，A 股当日不能卖出，仅供参考。买入价 = 信号次日开盘价（前复权），收益按买入后第 N 个交易日收盘计算，未扣费；一字板买不进的不计入统计。满 22 个交易日才有 T+21。</p>' +
         '<div class="sheet-actions"><button class="btn ghost" type="button" data-close-sheet>知道了</button></div>' +
       '</div>';
