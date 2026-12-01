@@ -264,6 +264,31 @@ def tencent_snapshot(codes):
 
 
 # ---------------------------------------------------------------- 抓取
+SINA_INDEX_SYMBOL = {"000001.SH": "sh000001", "399001.SZ": "sz399001", "399006.SZ": "sz399006"}
+
+
+def sina_index_kline(code, count=120):
+    """新浪指数日线（不复权；指数无复权问题）：返回 {YYYY-MM-DD: {close, pct}}。"""
+    sym = SINA_INDEX_SYMBOL.get(code)
+    if not sym:
+        raise RuntimeError("新浪无该指数映射：%s" % code)
+    d = get_json("https://money.finance.sina.com.cn/quotes_service/api/json_v2.php/"
+                 "CN_MarketData.getKLineData",
+                 {"symbol": sym, "scale": 240, "ma": "no", "datalen": count})
+    out, prev = {}, None
+    for p in d or []:
+        try:
+            c = float(p["close"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        out[p["day"]] = {"close": round(c, 2),
+                         "pct": round((c / prev - 1) * 100, 2) if prev else 0.0}
+        prev = c
+    if not out:
+        raise RuntimeError("新浪指数日线为空")
+    return out
+
+
 def index_klines(beg, end):
     """指数日 K：优先东方财富，失败改腾讯。返回 ({code: {date: {close, pct}}}, 交易日序列)。"""
     try:
@@ -301,8 +326,21 @@ def index_klines(beg, end):
                 raise RuntimeError("腾讯指数日线也为空")
             return out, sorted(calendar)
         except Exception as exc2:  # noqa: BLE001
-            # 东财 push2his 断连 + 腾讯 501 同时段出现过：用本地历史快照兜底，不让整趟更新失败
-            print("    腾讯指数日线不可用（%s），改用本地历史快照" % exc2)
+            # 东财 push2his 断连 + 腾讯 501 同时段出现过：先试新浪，再退本地快照
+            try:
+                out3, cal3 = {}, set()
+                for code in INDEX_SECIDS:
+                    series = sina_index_kline(code, 120)
+                    filtered = {k: v for k, v in series.items() if beg <= k.replace("-", "") <= end}
+                    out3[code] = filtered
+                    cal3 |= set(filtered)
+                if not cal3:
+                    raise RuntimeError("新浪指数日线在区间内为空")
+                print("    腾讯指数日线不可用（%s），改由新浪行情提供" % exc2)
+                DEGRADED.append("指数日线改由新浪行情提供")
+                return out3, sorted(cal3)
+            except Exception as exc3:  # noqa: BLE001
+                print("    腾讯/新浪指数日线均不可用（%s / %s），改用本地历史快照" % (exc2, exc3))
             DEGRADED.append("指数日线沿用上次快照，指数涨跌幅可能未更新")
             snap = os.path.join(RAW, "index-klines.json")
             if not os.path.exists(snap):
@@ -1091,9 +1129,12 @@ def validate(data, dates):
     if len(data["sectorRows"]) < 3:
         errs.append("题材板块少于 3 个：%d" % len(data["sectorRows"]))
     idx = data["indices"]
-    for code in INDEX_SECIDS:
-        if not (idx.get(code) or {}).get(dates[-1], {}).get("close"):
-            errs.append("指数 %s 缺少 %s 收盘" % (code, dates[-1]))
+    idx_missing = [code for code in INDEX_SECIDS
+                   if not (idx.get(code) or {}).get(dates[-1], {}).get("close")]
+    if idx_missing:
+        # 指数只是首页涨跌卡片：三个源都取不到时记为缺口，不让整站停更
+        data["gaps"].append("指数 %s 缺少 %s 收盘，指数卡片沿用上一交易日"
+                            % ("、".join(idx_missing), dates[-1]))
     latest_pool_total = sum(data["ladder"]["groups"][i]["stat"].split(" ")[0] for i in [])
     total_rows = sum(len(g["rows"]) for g in data["ladder"]["groups"])
     if total_rows < 20:
