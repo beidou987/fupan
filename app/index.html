@@ -483,6 +483,15 @@
   .ins-tbl thead th{color:var(--dim);font-weight:500;font-size:10px}
   .ins-tbl td b{display:block;font-weight:600}
   .ins-tbl td em{font-style:normal;font-size:9.5px;color:var(--dim)}
+  .tk-head{position:sticky;top:52px;z-index:20;padding:6px 0 8px;margin:0 0 2px;
+    background:linear-gradient(180deg,rgba(7,13,25,.97) 0%,rgba(7,13,25,.93) 78%,rgba(7,13,25,0) 100%);
+    -webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
+  .tk-head .tk-days{padding:4px 0 2px}
+  .tk-meta{display:flex;align-items:baseline;gap:10px;margin-top:4px;font-size:11px;color:var(--muted)}
+  .tk-meta span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tk-meta em{font-style:normal;flex:none;font-size:10.5px;color:var(--dim);font-variant-numeric:tabular-nums}
+  .tk-head .tk-bar{height:4px;margin-top:6px;margin-bottom:0}
+  .tk-body{padding-top:2px}
   .ins-pick .ip-hit.up{color:#ff7a63}
   .ins-pick .ip-hit.down{color:#3ddc9a}
   .ins-pick .ip-meta{line-height:1.45}
@@ -2369,11 +2378,8 @@
       var S = I.sample;
       var best = I.best || {};
       var html = '';
-      html += '<div class="tk-prog"><b>' + S.signals + '</b> 条信号<span>已到期 ' + S.ok + ' 条 · 最新可算 T+' +
-        S.maxHorizon + '</span></div>';
-      html += '<p class="sheet-copy" style="margin-top:8px">' + S.days + ' 个信号日 · ' + S.stocks +
-        ' 只股票；费用按双边 ' + T.fee + '% 计（净值列）</p>';
-      html += '<div class="ins-block"><h4>统计发现</h4>';
+      html += '<div class="ins-block" style="margin-top:8px"><h4>统计发现<em>' + S.days + ' 个信号日 · ' +
+        S.stocks + ' 只 · 费率 ' + T.fee + '%</em></h4>';
       (I.conclusion || []).forEach(function (c) {
         html += '<div class="ins-item ' + (c.tone || 'flat') + '"><b>' + (INS_LABEL[c.key] || c.key) +
           '</b><span>' + esc(c.text) + '</span></div>';
@@ -2413,19 +2419,24 @@
         '一字板视为买不进；只统计已到期样本，随时间累积才会出现 T+3 以上的结论。</p>';
       return html;
     }
+    function headHtml(day) {
+      var pct = Math.min(p.signalDays / p.targetDays * 100, 100);
+      return '<div class="tk-head">' + chipsHtml(day) +
+        '<div class="tk-meta"><span>共 ' + p.signals + ' 条信号 · ' + p.stocks + ' 只 · 已到期 ' + p.okSignals +
+        ' · 一字板 ' + p.noFill + ' · 待买入 ' + p.pending + '</span>' +
+        '<em>' + p.signalDays + '/' + p.targetDays + ' 信号日 · 最新可算 T+' + p.maxHorizon + '</em></div>' +
+        '<div class="tk-bar"><i style="width:' + pct + '%"></i></div></div>';
+    }
     function render() {
       var day = currentDay();
-      if (day === 'INSIGHT') return '<div class="tk-wrap">' + chipsHtml(day) + insightHtml() + '</div>';
-      var pct = Math.min(p.signalDays / p.targetDays * 100, 100);
-      var chips = chipsHtml(day);
-      return '<div class="tk-wrap">' +
-        '<div class="tk-prog"><b>' + p.signalDays + ' / ' + p.targetDays + '</b> 个信号日<span>最新可算 T+' + p.maxHorizon + '</span></div>' +
-        '<div class="tk-bar"><i style="width:' + pct + '%"></i></div>' +
-        '<p class="sheet-copy" style="margin-top:10px">共 ' + p.signals + ' 条信号（' + p.stocks + ' 只股票）· 已到期 ' + p.okSignals +
-        ' 条 · 一字板买不进 ' + p.noFill + ' 条 · 待买入 ' + p.pending + ' 条</p>' +
-        chips + secs(day) +
-        '<p class="field-hint" style="margin-top:12px">默认列全部信号日（早的在上，有收益的在前）；点上方日期只看当天。左右滑动看 T+0 到 T+21，「·」表示还没到期。流通市值取自腾讯快照（亿元），总盈利是买入价到最新收盘的累计收益（后面小字是已持有的交易日数）。T+0 是买入当日收盘的浮动收益，A 股当日不能卖出，仅供参考。买入价 = 信号次日开盘价（前复权），收益按买入后第 N 个交易日收盘计算，未扣费；一字板买不进的不计入统计。满 22 个交易日才有 T+21。</p>' +
-      '</div>';
+      var body = day === 'INSIGHT'
+        ? insightHtml()
+        : secs(day) + '<p class="field-hint" style="margin-top:12px">默认列全部信号日（早的在上，有收益的在前）；' +
+          '点上方日期只看当天。左右滑动看 T+0 到 T+21，「·」表示还没到期。流通市值取自腾讯快照（亿元），' +
+          '总盈利是买入价到最新收盘的累计收益（后面小字是已持有的交易日数）。T+0 是买入当日收盘的浮动收益，' +
+          'A 股当日不能卖出，仅供参考。买入价 = 信号次日开盘价（前复权），收益按买入后第 N 个交易日收盘计算；' +
+          '一字板买不进的不计入统计。满 22 个交易日才有 T+21。</p>';
+      return '<div class="tk-wrap">' + headHtml(day) + '<div class="tk-body">' + body + '</div></div>';
     }
     function paint() { box.innerHTML = render(); }
     if (!box.dataset.bound) {
