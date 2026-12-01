@@ -69,12 +69,19 @@ jobs:
         if: github.event_name != 'push'
         run: python scripts/market_update.py
 
+      # 数据跟踪：把当日「个股」Top10 当信号，次日开盘价买入，算 T+0~T+21 收益。
+      # 只依赖腾讯/新浪日线，失败不影响主数据发布。
+      - name: 数据跟踪（T+0~T+21）
+        if: github.event_name != 'push'
+        continue-on-error: true
+        run: python scripts/track_update.py
+
       - name: 提交数据到 main
         if: github.event_name != 'push'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add app/data.js app/data.json data/raw
+          git add app/data.js app/data.json app/data-track.js app/data-track.json data/raw
           if git diff --staged --quiet; then
             echo "数据无变化，跳过提交"
             exit 0

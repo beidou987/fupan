@@ -422,6 +422,40 @@
   .me-name{margin:0;font-size:20px;font-weight:600;letter-spacing:.4px;display:flex;align-items:center;gap:8px}
   .me-name .badge{font-size:10px;font-weight:600;padding:2px 6px;border-radius:5px;background:rgba(139,123,255,.18);color:#c3baff;border:1px solid rgba(139,123,255,.4);letter-spacing:0}
   .me-sub{margin:5px 0 0;font-size:12px;color:var(--dim)}
+  /* 数据跟踪 */
+  .tk-prog{display:flex;align-items:baseline;gap:8px;font-size:12px;color:var(--muted);margin-top:6px}
+  .tk-prog b{font-size:22px;color:var(--text);font-weight:700}
+  .tk-prog span{margin-left:auto;font-size:11px;color:var(--dim)}
+  .tk-bar{height:6px;border-radius:3px;background:rgba(255,255,255,.08);overflow:hidden;margin-top:8px}
+  .tk-bar i{display:block;height:100%;border-radius:3px;background:linear-gradient(90deg,#8b7bff,#c3baff)}
+  .tk-tabs{display:flex;gap:6px;margin:12px 0 10px;flex-wrap:wrap;align-items:center}
+  .tk-tab{font-size:11.5px;padding:5px 10px;border-radius:8px;border:1px solid var(--line-strong);color:var(--muted);background:transparent}
+  .tk-tab.is-on{background:rgba(139,123,255,.18);border-color:rgba(139,123,255,.5);color:#cfc6ff}
+  .tk-tab.is-off{opacity:.35}
+  .tk-mode{margin-left:auto;font-size:11px;padding:5px 9px;border-radius:8px;border:1px dashed var(--line-strong);color:var(--dim);background:transparent}
+  .tk-mode.is-on{color:#cfc6ff;border-color:rgba(139,123,255,.5)}
+  .tk-grid{border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  .tk-row{display:grid;grid-template-columns:76px 1fr 1fr 1fr}
+  .tk-row+.tk-row{border-top:1px solid var(--line)}
+  .tk-head{background:rgba(255,255,255,.03)}
+  .tk-th{font-size:10.5px;color:var(--dim);padding:7px 4px;text-align:center}
+  .tk-head .tk-name{font-size:10.5px;color:var(--dim);padding:7px 6px;text-align:left;display:block}
+  .tk-name{font-size:11.5px;color:var(--muted);padding:9px 6px;display:flex;align-items:center;line-height:1.35}
+  .tk-cell{padding:8px 3px;text-align:center;display:flex;flex-direction:column;gap:2px;justify-content:center}
+  .tk-cell b{font-size:13px;font-weight:600}
+  .tk-cell span{font-size:9.5px;color:rgba(255,255,255,.62);white-space:nowrap}
+  .tk-cell.is-empty b{color:var(--dim);font-weight:500}
+  .tk-h4{font-size:12.5px;color:var(--text);margin:16px 0 6px;font-weight:600}
+  .tk-list{border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  .tk-line{display:grid;grid-template-columns:20px 1fr 60px 78px;gap:4px;align-items:center;padding:7px 8px;font-size:11.5px;border-top:1px solid var(--line)}
+  .tk-line:first-child{border-top:0}
+  .tk-line .r{color:var(--dim);font-size:10.5px}
+  .tk-line .n{color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .tk-line .e{color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
+  .tk-line .v{text-align:right;font-weight:600}
+  .tk-line .v.up{color:#ff7a63}
+  .tk-line .v.down{color:#3ddc9a}
+  .tk-line .v.na{color:var(--dim);font-weight:500;font-size:10.5px}
   .me-logout{margin-top:8px;font-size:11.5px;color:var(--accent-2);min-height:28px}
   .vip-card{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:18px 16px;border-radius:14px;background:linear-gradient(120deg,#283158 0%,#3a3d78 58%,#2b2e5c 100%);border:1px solid rgba(255,255,255,.09);box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 12px 26px rgba(0,0,0,.28)}
   .vip-title{font-size:19px;font-weight:800;font-style:italic;letter-spacing:.5px;color:#e9c46d;text-shadow:0 1px 0 rgba(0,0,0,.2)}
@@ -1027,6 +1061,7 @@
 </script>
 <script src="codes.js"></script>
 <script src="data.js" onerror="document.documentElement.classList.add('is-data-missing')"></script>
+<script src="data-track.js"></script>
 <script>
 (function () {
   'use strict';
@@ -2097,6 +2132,7 @@
       { key: 'invite', icon: 'i-ticket', title: '邀请码/兑换码', sub: '参加活动，免费体验', chev: true },
       { key: 'faq', icon: 'i-info', title: '常见问题', chev: true },
       { key: 'quality', icon: 'i-check', title: '数据完整性', sub: '数据时点、来源与本次缺口', chev: true },
+      { key: 'track', icon: 'i-calendar', title: '数据跟踪', sub: '次日开盘买入 · 追踪 T+0 至 T+21', chev: true },
       { key: 'disclaimer', icon: 'i-note', title: '使用声明', chev: true },
       { key: 'about', icon: 'i-shield', title: '关于我们', chev: true }
     ];
@@ -2159,6 +2195,81 @@
       '<div class="faq-item"><b>刷新后收藏去哪了？</b><p>为保护隐私，收藏与登录状态只保留在当前页面会话，不上传服务器。</p></div>' +
       '<div class="faq-item"><b>能否用于实盘决策？</b><p>不能。历史数据与排名不构成投资建议，请以交易所与券商正式数据为准。</p></div>' +
       '<div class="sheet-actions"><button class="btn ghost" type="button" data-close-sheet>知道了</button></div>');
+  }
+
+  function openTrack() {
+    var T = window.TRACK_DATA;
+    if (!T || !T.signals || !T.signals.length) {
+      UI.openSheet('数据跟踪',
+        '<p class="sheet-copy">还没有可跟踪的信号。等大数据页生成当日榜单后，这里会从次日开盘价开始计算 T+0 到 T+21 的收益。</p>' +
+        '<div class="sheet-actions"><button class="btn ghost" type="button" data-close-sheet>知道了</button></div>');
+      return;
+    }
+    var HZ = [1, 3, 5, 10, 21];
+    var p = T.progress;
+    var state = { h: p.maxHorizon >= 1 ? 1 : 0, dedup: false };
+    function fmt(v) { return (v > 0 ? '+' : '') + Number(v).toFixed(2) + '%'; }
+    function cell(m, b) {
+      var src = state.dedup ? T.statsDedup : T.stats;
+      var a = (src[String(state.h)] || {})[m] || {};
+      var v = a[b];
+      if (!v) return '<div class="tk-cell is-empty"><b>—</b><span>未到期</span></div>';
+      var alpha = Math.min(Math.abs(v.avg) / 8, 1) * 0.34 + 0.06;
+      var bg = (v.avg >= 0 ? 'rgba(232,74,58,' : 'rgba(0,168,120,') + alpha.toFixed(2) + ')';
+      return '<div class="tk-cell" style="background:' + bg + '"><b>' + fmt(v.avg) + '</b><span>n=' + v.n + ' · 胜率' + v.win + '%</span></div>';
+    }
+    function render() {
+      var pct = Math.min(p.signalDays / p.targetDays * 100, 100);
+      var tabs = HZ.map(function (h) {
+        var dis = h > p.maxHorizon;
+        return '<button class="tk-tab' + (h === state.h ? ' is-on' : '') + (dis ? ' is-off' : '') + '" type="button" data-tk-h="' + h + '"' + (dis ? ' disabled' : '') + '>T+' + h + '</button>';
+      }).join('');
+      var head = '<div class="tk-row tk-head"><div class="tk-name">指标</div>' +
+        T.buckets.map(function (b) { return '<div class="tk-th">第 ' + b.key + ' 名</div>'; }).join('') + '</div>';
+      var rows = T.metrics.map(function (m) {
+        return '<div class="tk-row"><div class="tk-name">' + esc(m.title) + '</div>' +
+          T.buckets.map(function (b) { return cell(m.key, b.key); }).join('') + '</div>';
+      }).join('');
+      var day = T.signals.reduce(function (a, r) { return r.d > a ? r.d : a; }, '');
+      var order = {};
+      T.metrics.forEach(function (m, i) { order[m.key] = i; });
+      var sameDay = T.signals.filter(function (r) { return r.d === day; });
+      var list = sameDay.slice().sort(function (a, b) {
+        return order[a.m] === order[b.m] ? a.rank - b.rank : order[a.m] - order[b.m];
+      }).map(function (r) {
+        var val, cls;
+        if (r.status === 'ok') {
+          var v = r.rets[String(state.h)];
+          if (v == null) { val = '未到期'; cls = 'na'; } else { val = fmt(v); cls = v >= 0 ? 'up' : 'down'; }
+        } else if (r.status === 'no_fill') { val = '一字板未成交'; cls = 'na'; }
+        else if (r.status === 'halt') { val = '停牌'; cls = 'na'; }
+        else { val = '待买入'; cls = 'na'; }
+        return '<div class="tk-line"><span class="r">' + r.rank + '</span><span class="n">' + esc(r.name) + '</span>' +
+          '<span class="e">' + (r.entry == null ? '—' : Number(r.entry).toFixed(2)) + '</span><span class="v ' + cls + '">' + val + '</span></div>';
+      }).join('');
+      return '<div class="tk-wrap">' +
+        '<div class="tk-prog"><b>' + p.signalDays + ' / ' + p.targetDays + '</b> 个信号日<span>最新可算 T+' + p.maxHorizon + '</span></div>' +
+        '<div class="tk-bar"><i style="width:' + pct + '%"></i></div>' +
+        '<p class="sheet-copy" style="margin-top:10px">共 ' + p.signals + ' 条信号（' + p.stocks + ' 只股票）· 已到期 ' + p.okSignals +
+        ' 条 · 一字板买不进 ' + p.noFill + ' 条 · 待买入 ' + p.pending + ' 条</p>' +
+        '<div class="tk-tabs">' + tabs + '<button class="tk-mode' + (state.dedup ? ' is-on' : '') + '" type="button" data-tk-dedup>' + (state.dedup ? '按股票去重' : '按信号计数') + '</button></div>' +
+        '<div class="tk-grid">' + head + rows + '</div>' +
+        '<p class="field-hint">格内为该名次段的平均收益，颜色深浅按绝对值；n 是已到期样本数，少于 10 条时只能看方向。</p>' +
+        '<h4 class="tk-h4">' + day + ' 的信号 · ' + sameDay.length + ' 条</h4>' +
+        '<div class="tk-list">' + list + '</div>' +
+        '<p class="field-hint">买入价 = 信号次日开盘价（前复权）；T+N = 买入后第 N 个交易日收盘卖出。T+0 是买入当日收盘的浮动收益，A 股 T+1 当日不能卖。收益未扣费，净收益按双边 0.12% 计。样本持续积累，满 22 个交易日才有 T+21 结果。</p>' +
+        '<div class="sheet-actions"><button class="btn ghost" type="button" data-close-sheet>知道了</button></div>' +
+      '</div>';
+    }
+    UI.openSheet('数据跟踪', '<div id="tkRoot"></div>');
+    var root = document.getElementById('tkRoot');
+    function paint() { root.innerHTML = render(); }
+    root.addEventListener('click', function (e) {
+      var t = e.target.closest('[data-tk-h]');
+      if (t) { state.h = Number(t.dataset.tkH); paint(); return; }
+      if (e.target.closest('[data-tk-dedup]')) { state.dedup = !state.dedup; paint(); }
+    });
+    paint();
   }
 
   function openQuality() {
@@ -2242,6 +2353,7 @@
       else if (key === 'faq') openFaq();
       else if (key === 'disclaimer') openDisclaimer();
       else if (key === 'quality') openQuality();
+      else if (key === 'track') openTrack();
       else if (key === 'about') openAbout();
       return;
     }
