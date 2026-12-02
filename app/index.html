@@ -308,6 +308,14 @@
   .sheet-stat span{font-size:10.5px;color:var(--dim)}
   .sheet-copy{margin:0;font-size:13.5px;line-height:1.65;color:#c9d3e6}
   .sheet-actions{display:flex;gap:10px;margin-top:16px}
+  .bf-note{margin:0 0 2px;font-size:12px;color:var(--dim);line-height:1.5}
+  .bf-list{list-style:none;margin:0;padding:0}
+  .bf-item{padding:13px 0;border-bottom:1px solid var(--line)}
+  .bf-item:last-child{border-bottom:0}
+  .bf-no{display:inline-block;font:600 10.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--accent-2);letter-spacing:.1em}
+  .bf-cn{margin:5px 0 0;font-size:14.5px;line-height:1.55;color:#eef3fc;font-weight:600}
+  .bf-en{margin:5px 0 0;font-size:12.5px;line-height:1.55;color:var(--muted)}
+  .bf-src{margin:5px 0 0;font-size:10.5px;color:var(--dim)}
   .btn{min-height:44px;padding:0 16px;border-radius:12px;font-size:14px;display:inline-flex;align-items:center;justify-content:center;gap:7px}
   .btn.primary{background:linear-gradient(160deg,var(--accent-2),#5b48d6);color:#fff;font-weight:600;flex:1}
   .btn.ghost{background:rgba(255,255,255,.06);border:1px solid var(--line-strong);color:var(--text);flex:1}
@@ -795,6 +803,7 @@
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m4.5 12.5 5 5 10-11"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="i-note" viewBox="0 0 24 24"><path d="M5 3.5h14v17H5z"/><path d="M8.5 8h7M8.5 12h7M8.5 16h4"/></symbol>
+    <symbol id="i-quote" viewBox="0 0 24 24"><path d="M9.5 6.5C6.9 7.7 5 10.2 5 13.3c0 2.4 1.4 4.2 3.4 4.2 1.8 0 3.1-1.2 3.1-3 0-1.7-1.2-2.9-2.8-2.9-.3 0-.7 0-.9.1.5-1.4 1.7-2.6 3.2-3.4z"/><path d="M18.5 6.5C15.9 7.7 14 10.2 14 13.3c0 2.4 1.4 4.2 3.4 4.2 1.8 0 3.1-1.2 3.1-3 0-1.7-1.2-2.9-2.8-2.9-.3 0-.7 0-.9.1.5-1.4 1.7-2.6 3.2-3.4z"/></symbol>
     <symbol id="i-ticket" viewBox="0 0 24 24"><path d="M3 7.5h18v9H3z"/><path d="M3 10.5h18M7.5 7.5v9M12 7.5v9M16.5 7.5v9"/></symbol>
     <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v6"/><path d="M12 7.6v.4"/></symbol>
     <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.6"/></symbol>
@@ -2201,6 +2210,7 @@
       { key: 'invite', icon: 'i-ticket', title: '邀请码/兑换码', sub: '参加活动，免费体验', chev: true },
       { key: 'faq', icon: 'i-info', title: '常见问题', chev: true },
       { key: 'quality', icon: 'i-check', title: '数据完整性', sub: '数据时点、来源与本次缺口', chev: true },
+      { key: 'quotes', icon: 'i-quote', title: '投资箴言', sub: '巴菲特的十句箴言 · 中英对照', chev: true },
       { key: 'disclaimer', icon: 'i-note', title: '使用声明', chev: true },
       { key: 'about', icon: 'i-shield', title: '关于我们', chev: true }
     ];
@@ -2544,6 +2554,52 @@
       '<div class="sheet-actions"><button class="btn ghost" type="button" data-close-sheet>我知道了</button></div>');
   }
 
+  const BUFFETT_QUOTES = [
+    ['别人贪婪时我恐惧，别人恐惧时我贪婪。',
+      "Be fearful when others are greedy and greedy when others are fearful.",
+      '1989 年度致股东信'],
+    ['投资的第一条原则是不要亏钱，第二条原则是永远不要忘记第一条。',
+      "Rule No. 1: Never lose money. Rule No. 2: Never forget Rule No. 1.",
+      '1985 年电视采访'],
+    ['价格是你付出的，价值是你得到的。',
+      "Price is what you pay; value is what you get.",
+      '2008 年度致股东信'],
+    ['以合理的价格买入一家优秀的公司，远胜于以极低的价格买入一家平庸的公司。',
+      "It's far better to buy a wonderful company at a fair price than a fair company at a wonderful price.",
+      '1989 年度致股东信'],
+    ['我们最喜欢的持有期限是永远。',
+      "Our favorite holding period is forever.",
+      '1988 年度致股东信'],
+    ['只有当潮水退去，才知道谁在裸泳。',
+      "Only when the tide goes out do you discover who's been swimming naked.",
+      '1992、2001、2007 年度致股东信'],
+    ['能力圈的大小并不重要，知道它的边界才至关重要。',
+      "The size of that circle is not very important; knowing its boundaries, however, is vital.",
+      '1996 年度致股东信'],
+    ['如果你不愿意持有一只股票十年，那就连十分钟也不要持有。',
+      "If you aren't willing to own a stock for ten years, don't even think about owning it for ten minutes.",
+      '1996 年度致股东信'],
+    ['短期来看，市场是一台投票机；长期来看，市场是一台称重机。',
+      "In the short run, the market is a voting machine. In the long run, it is a weighing machine.",
+      '1974 年接受《福布斯》杂志采访'],
+    ['当市场大幅下跌时，它会给那些不受债务束缚的人带来非凡的机会。',
+      "When major declines occur, however, they offer extraordinary opportunities to those who are not handicapped by debt.",
+      '2017 年度致股东信']
+  ];
+
+  function openQuotes() {
+    UI.openSheet('投资箴言',
+      '<p class="bf-note">巴菲特留给投资者的十句箴言，中文在上、英文原文在中、出处在下。</p>' +
+      '<ul class="bf-list">' + BUFFETT_QUOTES.map(function (q, i) {
+        return '<li class="bf-item"><span class="bf-no">' + ('0' + (i + 1)).slice(-2) + '</span>' +
+          '<p class="bf-cn">' + q[0] + '</p>' +
+          '<p class="bf-en">' + q[1] + '</p>' +
+          '<p class="bf-src">— ' + q[2] + '</p></li>';
+      }).join('') + '</ul>' +
+      '<p class="field-hint">中文与英文均引自中国证券报《巴菲特留给投资者的十句箴言》（东方财富转载，2026-12-02）；仅作投资理念参考，不构成任何投资建议。</p>' +
+      '<div class="sheet-actions"><button class="btn ghost" type="button" data-close-sheet>关闭</button></div>');
+  }
+
   function openFavorites() {
     const favs = Array.from(store.get('favorites'));
     const items = DATA.NEWS.filter(function (n) { return favs.indexOf(n._id || n.id) !== -1; });
@@ -2590,6 +2646,7 @@
       if (key === 'vip') openVip();
       else if (key === 'invite') openInvite();
       else if (key === 'faq') openFaq();
+      else if (key === 'quotes') openQuotes();
       else if (key === 'disclaimer') openDisclaimer();
       else if (key === 'quality') openQuality();
       else if (key === 'about') openAbout();
