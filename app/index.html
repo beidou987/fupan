@@ -2589,7 +2589,6 @@
 
   function openQuotes() {
     UI.openSheet('投资箴言',
-      '<p class="bf-note">巴菲特留给投资者的十句箴言，中文在上、英文原文在中、出处在下。</p>' +
       '<ul class="bf-list">' + BUFFETT_QUOTES.map(function (q, i) {
         return '<li class="bf-item"><span class="bf-no">' + ('0' + (i + 1)).slice(-2) + '</span>' +
           '<p class="bf-cn">' + q[0] + '</p>' +
