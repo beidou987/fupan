@@ -376,6 +376,23 @@
   .bd-val{flex:none;font-size:11.5px;font-weight:700;color:#ffd9c9;font-variant-numeric:tabular-nums;text-align:right}
   .bd-empty{padding:12px 2px 16px;font-size:11.5px;color:var(--dim);line-height:1.6}
   .bd-empty b{display:block;color:#ffb37a;font-size:12.5px;margin-bottom:4px}
+  /* 涨停封单：卡片（封流比前 10）+「前 30 名」弹层 */
+  .bd-val i{display:block;font-style:normal;font-size:9.5px;font-weight:400;color:var(--dim);margin-top:1px}
+  .bd-more{display:block;width:100%;margin-top:10px;min-height:32px;border-radius:10px;border:1px solid rgba(140,130,255,.45);background:rgba(96,84,214,.18);color:#cfc6ff;font-size:11.5px;font-weight:600}
+  .ss-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:0 0 10px}
+  .ss-stat{font-size:11px;color:var(--dim);line-height:1.5;margin-right:auto}
+  .ss-sort{min-height:28px;padding:0 12px;border-radius:999px;font-size:11.5px;color:var(--muted);background:rgba(255,255,255,.05);border:1px solid transparent}
+  .ss-sort[aria-selected="true"]{color:#fff;background:rgba(96,84,214,.28);border-color:rgba(140,130,255,.5);font-weight:600}
+  .ss-list{list-style:none;margin:0;padding:0}
+  .ss-row{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
+  .ss-row:first-child{border-top:0}
+  .ss-idx{flex:none;width:20px;font-size:10.5px;color:var(--dim);text-align:center;font-variant-numeric:tabular-nums}
+  .ss-main{flex:1;min-width:0}
+  .ss-main b{display:block;font-size:12.5px;color:#e6ecf8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ss-main i{display:block;margin-top:2px;font-style:normal;font-size:10px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ss-num{flex:none;text-align:right}
+  .ss-num b{display:block;font-size:12.5px;color:#ffd9c9;font-variant-numeric:tabular-nums}
+  .ss-num i{display:block;margin-top:2px;font-style:normal;font-size:10px;color:var(--dim);font-variant-numeric:tabular-nums}
   .mf-empty{margin:6px 0 14px}
 
   /* 连板梯队 */
@@ -1825,6 +1842,85 @@
       rows.map(function (r, i) { return bdRow(r, i, m.unit, max); }).join('') + '</ol></section>';
   }
 
+  /* 涨停封单：抓全部涨停股，按封流比（封单额÷流通市值）排序；卡片前 10、弹层前 30 */
+  function bdAmt(wan) {
+    if (wan >= 10000) return (wan / 10000).toFixed(2) + ' 亿';
+    return Math.round(wan) + ' 万';
+  }
+
+  function bdSealRow(r, i, max) {
+    const w = Math.max(6, Math.round(Math.abs(r.sfr) / max * 100));
+    const cls = i === 0 ? ' top1' : (i === 1 ? ' top2' : (i === 2 ? ' top3' : ''));
+    return '<li class="bd-row">' +
+      '<span class="bd-rank' + cls + '">' + (i + 1) + '</span>' +
+      '<span class="bd-name" title="' + esc([r.c, r.d, r.t, r.r].filter(Boolean).join(' · ')) + '">' + esc(r.n) + '</span>' +
+      '<span class="bd-track"><span class="bd-bar" style="--w:' + w + '%"></span></span>' +
+      '<span class="bd-val">' + r.sfr.toFixed(2) + '%<i>' + bdAmt(r.a) + '</i></span></li>';
+  }
+
+  function bdSealCard() {
+    const S = BD.seal || {};
+    const rows = S.rows || [];
+    const head = '<div class="bd-head"><h3>涨停封单</h3>' +
+      '<button class="bd-q" type="button" data-bd-q="seal:seal" aria-label="涨停封单口径说明">?</button></div>';
+    if (!rows.length) {
+      return '<section class="bd-card">' + head + '<div class="bd-empty"><b>当日暂无封单数据</b>' +
+        '封单量、封单额取自同花顺涨停池，只有当日快照，历史交易日无法回补。</div></section>';
+    }
+    const total = S.total || rows.length;
+    const n = Math.min(10, rows.length);
+    const top = rows.slice(0, n);
+    const max = Math.max.apply(null, top.map(function (r) { return Math.abs(r.sfr); }).concat([0.01]));
+    return '<section class="bd-card">' + head +
+      '<span class="bd-cap">全部 ' + total + ' 只涨停 · 封流比前 ' + n + '</span>' +
+      '<ol class="bd-list">' + top.map(function (r, i) { return bdSealRow(r, i, max); }).join('') + '</ol>' +
+      '<button class="bd-more" type="button" data-seal-all="1">查看前 ' + Math.min(30, total) + ' 名 · 封单明细</button>' +
+      '</section>';
+  }
+
+  function sealSheetHtml(sort) {
+    const S = BD.seal || {};
+    const rows = (S.rows || []).slice();
+    const total = S.total || rows.length;
+    const n = Math.min(30, rows.length);
+    const key = sort || 'sfr';
+    const order = {
+      sfr: function (a, b) { return b.sfr - a.sfr; },
+      a: function (a, b) { return b.a - a.a; },
+      vs: function (a, b) { return b.vs - a.vs; }
+    };
+    rows.sort(order[key] || order.sfr);
+    const st = S.stats || {};
+    const tabs = [['sfr', '封流比'], ['a', '封单额'], ['vs', '封单量']].map(function (t) {
+      return '<button class="ss-sort" type="button" role="tab" data-seal-sort="' + t[0] + '" aria-selected="' +
+        String(t[0] === key) + '">' + t[1] + '</button>';
+    }).join('');
+    const body = rows.slice(0, n).map(function (r, i) {
+      const sub = [r.c, r.d, r.t, r.f ? (r.f.slice(0, 5) + ' 首封') : ''].filter(Boolean).join(' · ');
+      const vsTxt = r.vs >= 10000 ? (r.vs / 10000).toFixed(2) + ' 万手' : r.vs + ' 手';
+      let big, small;
+      if (key === 'a') { big = bdAmt(r.a); small = '封流比 ' + r.sfr.toFixed(2) + '% · ' + vsTxt; }
+      else if (key === 'vs') { big = vsTxt; small = '封单 ' + bdAmt(r.a) + ' · 封流比 ' + r.sfr.toFixed(2) + '%'; }
+      else { big = r.sfr.toFixed(2) + '%'; small = bdAmt(r.a) + ' · ' + vsTxt; }
+      return '<li class="ss-row"><span class="ss-idx">' + (i + 1) + '</span>' +
+        '<span class="ss-main"><b>' + esc(r.n) + '</b><i>' + esc(sub) + '</i></span>' +
+        '<span class="ss-num"><b>' + esc(big) + '</b><i>' + esc(small) + '</i></span></li>';
+    }).join('');
+    return '<div class="ss-bar"><span class="ss-stat">共 ' + total + ' 只涨停 · 封流比≥5% ' + (st.ge5 || 0) +
+      ' 只 · 一字板 ' + (st.yizi || 0) + ' 只 · 封单总额 ' + (st.amount || 0) + ' 亿</span>' + tabs + '</div>' +
+      '<ol class="ss-list">' + body + '</ol>' +
+      '<p class="sheet-copy" style="margin-top:12px;color:var(--dim);font-size:11.5px">' +
+      '封流比＝封单额÷流通市值×100，消掉市值与股价差异、跨股票可比，排序用它；封成比＝封单额÷当日成交额×100，' +
+      '一字板成交极小、该值常远超 100%，只作参考。封单是收盘时买一的挂单，盘中会随撤单变化，只有当日快照。</p>' +
+      '<div class="sheet-actions"><button class="btn ghost" type="button" data-close-sheet>关闭</button></div>';
+  }
+
+  function openSealSheet(sort) {
+    const S = BD.seal || {};
+    const total = S.total || (S.rows || []).length;
+    UI.openSheet('涨停封单 · 前 ' + Math.min(30, total) + ' 名', sealSheetHtml(sort), 'tall');
+  }
+
   function mfCard(date) {
     const metric = store.get('mfMetric') || 'net';
     const day = MF[date];
@@ -1877,7 +1973,7 @@
     // 龙虎榜只有个股口径，板块维度不再重复展示
     flow.innerHTML = avail.map(function (m) {
       return bdMetricCard(m, dim, pack[m.key] || []);
-    }).join('') + (dim === 'stock' ? mfCard(date) : '') + unavail.map(function (m) {
+    }).join('') + (dim === 'stock' ? bdSealCard() : '') + (dim === 'stock' ? mfCard(date) : '') + unavail.map(function (m) {
       return bdMetricCard(m, dim, pack[m.key] || []);
     }).join('');
   }
@@ -2103,6 +2199,14 @@
       const key = bdQ.dataset.bdQ || '';
       const dim = key.split(':')[0];
       const mkey = key.split(':')[1];
+      if (dim === 'seal') {
+        UI.openSheet('涨停封单 · 口径说明',
+          '<p class="sheet-copy">抓取当日全部涨停股（不含北交所），字段取自同花顺涨停池：封单量（手）、封单额（元）、流通市值、涨停类型、首封时间、连板数。</p>' +
+          '<p class="sheet-copy" style="margin-top:10px">封流比＝封单额÷流通市值×100，消掉市值与股价差异、跨股票可比，是排序口径；封成比＝封单额÷当日成交额×100，一字板成交极小、该值常远超 100%，只作参考。卡片展示封流比前 10，弹层展示前 30，抓到的是全部涨停股。</p>' +
+          '<p class="sheet-copy" style="margin-top:10px;color:var(--dim);font-size:12px">封单是收盘瞬间买一的挂单，盘中会随撤单变化，只有当日快照，历史交易日无法回补。</p>' +
+          '<div class="sheet-actions"><button class="btn ghost" type="button" data-close-sheet>知道了</button></div>');
+        return;
+      }
       if (dim === 'bb') {
         UI.openSheet('龙虎榜 · 口径说明',
           '<p class="sheet-copy">龙虎榜由交易所在收盘后公布，按个股去重后统计买入额、卖出额与净买入（买入额 − 卖出额），单位亿元；合计为负表示席位整体净卖出，右侧为当日涨跌幅。</p>' +
@@ -2117,6 +2221,12 @@
       }
       return;
     }
+
+    const sealAll = event.target.closest('[data-seal-all]');
+    if (sealAll) { openSealSheet('sfr'); return; }
+
+    const sealSort = event.target.closest('[data-seal-sort]');
+    if (sealSort) { sheetBody.innerHTML = sealSheetHtml(sealSort.dataset.sealSort); return; }
 
     const dimBtn = event.target.closest('[data-bd-dim]');
     if (dimBtn) { store.set({ bdDim: dimBtn.dataset.bdDim }); renderMf(); return; }
