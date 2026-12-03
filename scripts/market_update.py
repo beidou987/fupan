@@ -74,6 +74,30 @@ def tencent_kline(secid, count=60):
     return series
 
 
+THS_LINE = "https://d.10jqka.com.cn/v6/line/hs_%s/01/last.js"
+
+
+def ths_kline_amount(code):
+    """同花顺不复权日线里的成交额（元）：{YYYY-MM-DD: amount}。
+
+    腾讯 qfq 日线只回成交量、amount 恒为 0，东财 push2his 又常断连，
+    缺这一列会让「增量资金」永远算不出来，故用同花顺补。
+    """
+    r = requests.get(THS_LINE % code, timeout=15,
+                     headers={"User-Agent": "Mozilla/5.0",
+                              "Referer": "https://stockpage.10jqka.com.cn/"})
+    txt = r.text
+    i, j = txt.index("{"), txt.rindex("}")
+    d = json.loads(txt[i:j + 1])
+    out = {}
+    for row in (d.get("data") or "").split(";"):
+        p = row.split(",")
+        if len(p) < 7:
+            continue
+        out["%s-%s-%s" % (p[0][:4], p[0][4:6], p[0][6:8])] = float(p[6] or 0)
+    return out
+
+
 INDEX_SECIDS = {
     "000001.SH": "1.000001",
     "399001.SZ": "0.399001",
@@ -496,7 +520,22 @@ def kline(secid, beg, end):
     except Exception as first_err:  # noqa: BLE001
         try:
             series = tencent_kline(secid, 90)
-            return {k: v for k, v in series.items() if beg <= k.replace("-", "") <= end}
+            series = {k: v for k, v in series.items() if beg <= k.replace("-", "") <= end}
+            # 腾讯 qfq 日线没有成交额（恒为 0）：用同花顺补上，否则「增量资金」永远为空
+            if series and not any(v.get("amount") for v in series.values()):
+                try:
+                    amt = ths_kline_amount(secid.split(".", 1)[1])
+                    hit = 0
+                    for k, v in series.items():
+                        if amt.get(k, 0) > 0:
+                            v["amount"] = amt[k]
+                            hit += 1
+                    if not hit:
+                        DEGRADED.append("个股成交额未取到（%s）" % secid)
+                except Exception as exc:  # noqa: BLE001
+                    print("    成交额补源失败 %s（%s）" % (secid, exc))
+                    DEGRADED.append("个股成交额补源失败（%s）" % secid)
+            return series
         except Exception as second_err:  # noqa: BLE001
             # 东财断连 + 腾讯 501 同时发生时不抛异常，交由上层沿用本地历史，避免整趟失败
             print("    日线双源失败 %s（东财 %s / 腾讯 %s），沿用本地历史"
@@ -1058,8 +1097,9 @@ def build(dates, raw):
         {"key": "attack", "title": "进攻强度", "unit": "%", "available": True,
          "desc": "自建口径：封单额 ÷ 成交额 × 100，衡量封板资金相对当日换手的坚决程度，与其他平台原值不可直接比较。"},
         {"key": "inflow", "title": "增量资金", "unit": "%", "available": True,
-         "desc": "当日成交额相对于上一交易日的增长情况，可能反映交易活跃度的变化。"
-                 "本页口径：以该概念当日涨停股为样本，比较同一批股票在两个交易日的成交额合计。"},
+"desc": "当日成交额相对于上一交易日的增长情况，可能反映交易活跃度的变化。"
+                  "本页口径：以该概念当日涨停股为样本，比较同一批股票在两个交易日的成交额合计；"
+                  "上一交易日成交额合计不足 5000 万的概念不参与，避免极小分母把倍数放大到失真。"},
         {"key": "fund", "title": "涨停封单总额", "unit": "亿元", "available": True,
          "desc": "该概念当日涨停股封单额合计，封单越大说明承接越坚决。"
                  "数据取自同花顺涨停池的封单额字段（元），汇总后换算为亿元。"},
@@ -1077,8 +1117,9 @@ def build(dates, raw):
         {"key": "attack", "title": "进攻强度", "unit": "%", "available": True,
          "desc": "自建口径：封单额 ÷ 流通市值 × 100（不用成交额做分母，一字板成交额极小会被放大到几千 %），衡量该股封板资金相对流通盘的坚决程度，与其他平台原值不可直接比较。"},
         {"key": "inflow", "title": "增量资金", "unit": "%", "available": True,
-         "desc": "当日成交额相对于上一交易日的增长情况，可能反映交易活跃度的变化。"
-                 "本页口径：当日涨停股逐只比较上一交易日成交额，剔除当日成交额不足 1 亿元的标的（新股、微盘会把倍数放大到失真）。"},
+"desc": "当日成交额相对于上一交易日的增长情况，可能反映交易活跃度的变化。"
+                  "本页口径：当日涨停股逐只比较上一交易日成交额，剔除当日成交额不足 1 亿元、"
+                  "或上一交易日成交额不足 5000 万的标的（极小分母会把倍数放大到失真）。"},
         {"key": "fund", "title": "涨停封单总额", "unit": "亿元", "available": True,
          "desc": "该股当日涨停封单金额，封单越大说明承接越坚决，取自同花顺涨停池封单额字段。"},
         {"key": "hot", "title": "接力人气", "unit": "万热度", "available": True,
@@ -1111,7 +1152,7 @@ def build(dates, raw):
             rates = [float((hot_day.get(c) or {}).get("rate") or 0)
                      for c in codes if c in hot_day]
             sub = "%d 家涨停" % len(codes)
-            if amt_prev > 0 and amt_now > 0:
+            if amt_prev >= 5e7 and amt_now > 0:
                 rec["inflow"].append({"name": name, "sub": sub,
                                       "value": round((amt_now / amt_prev - 1) * 100, 2)})
             if fund > 0:
@@ -1157,7 +1198,7 @@ def build(dates, raw):
                 # 用成交额做分母会放大到几千 %，改用流通市值才可比
                 srec["attack"].append({"name": nm, "sub": sub,
                                        "value": round(fund / fmv * 100, 2)})
-            if amt_prev > 0 and amt_now >= 1e8:
+            if amt_prev >= 5e7 and amt_now >= 1e8:
                 srec["inflow"].append({"name": nm, "sub": sub,
                                        "value": round((amt_now / amt_prev - 1) * 100, 2)})
             rate = float((hot_day.get(code) or {}).get("rate") or 0)
