@@ -1206,24 +1206,31 @@ def build(dates, raw):
             if rows:
                 seal_by_day[day] = rows
     seal_hist = save_seal_arch(seal_by_day)
+
+    def seal_block(day):
+        rows = seal_by_day.get(day) or []
+        return {
+            "date": day,
+            "total": len(rows),
+            "top": 30,
+            "rows": rows,
+            "stats": {
+                "ge5": sum(1 for r in rows if r["sfr"] >= 5),
+                "yizi": sum(1 for r in rows if "一字" in (r.get("t") or "")),
+                "amount": round(sum(r["a"] for r in rows) / 1e4, 2),
+            },
+        }
+
+    # 按日存全部涨停股封单：前端切到哪一天就显示哪一天，缺日显示「该日暂无数据」，
+    # 不再用最新交易日的数据冒充历史日
+    bigdata["sealByDate"] = {day: seal_block(day) for day in dates if seal_by_day.get(day)}
     seal_day = ""
     for day in reversed(dates):
         if seal_by_day.get(day):
             seal_day = day
             break
-    seal_rows = seal_by_day.get(seal_day) or []
-    bigdata["seal"] = {
-        "date": seal_day,
-        "total": len(seal_rows),
-        "top": 30,
-        "rows": seal_rows,
-        "archivedDays": len(seal_hist),
-        "stats": {
-            "ge5": sum(1 for r in seal_rows if r["sfr"] >= 5),
-            "yizi": sum(1 for r in seal_rows if "一字" in (r.get("t") or "")),
-            "amount": round(sum(r["a"] for r in seal_rows) / 1e4, 2),
-        },
-    }
+    bigdata["seal"] = seal_block(seal_day) if seal_day else {"date": "", "total": 0, "top": 30, "rows": [], "stats": {}}
+    bigdata["seal"]["archivedDays"] = len(seal_hist)
 
     now = datetime.now(CST)
     return {

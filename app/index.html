@@ -1858,15 +1858,26 @@
       '<span class="bd-val">' + r.sfr.toFixed(2) + '%<i>' + bdAmt(r.a) + '</i></span></li>';
   }
 
-  function bdSealCard() {
-    const S = BD.seal || {};
-    const rows = S.rows || [];
+  function bdSealOf(date) {
+    const byDate = BD.sealByDate || {};
+    if (byDate[date]) return byDate[date];
+    // 兼容只存单日 seal 的旧数据文件
+    if (BD.seal && BD.seal.date === date) return BD.seal;
+    return null;
+  }
+
+  function bdSealCard(date) {
+    const S = bdSealOf(date);
+    const rows = (S && S.rows) || [];
     const head = '<div class="bd-head"><h3>涨停封单</h3>' +
       '<button class="bd-q" type="button" data-bd-q="seal:seal" aria-label="涨停封单口径说明">?</button></div>';
     if (!rows.length) {
-      return '<section class="bd-card">' + head + '<div class="bd-empty"><b>当前数据文件还没有封单字段</b>' +
-        '多半是页面仍在用本地缓存的旧版数据（封单功能随后才上线）。下拉刷新一次或关掉重开，就会显示；' +
-        '封单是收盘时买一的挂单，只有当日快照，历史交易日无法回补。</div></section>';
+      const hasAny = Object.keys(BD.sealByDate || {}).length > 0 ||
+        !!(BD.seal && (BD.seal.rows || []).length);
+      const tip = hasAny
+        ? '<b>该日暂无数据</b>封单是收盘时买一位置的挂单，只有当日快照、不能事后补造；这一天的涨停封单没有取到，切到其他交易日仍可查看。'
+        : '<b>当前数据文件还没有封单字段</b>多半是页面仍在用本地缓存的旧版数据，下拉刷新一次或关掉重开就会显示。';
+      return '<section class="bd-card">' + head + '<div class="bd-empty">' + tip + '</div></section>';
     }
     const total = S.total || rows.length;
     const n = Math.min(10, rows.length);
@@ -1875,12 +1886,12 @@
     return '<section class="bd-card">' + head +
       '<span class="bd-cap">' + (S.date ? S.date + ' · ' : '') + '全部 ' + total + ' 只涨停 · 封流比前 ' + n + '</span>' +
       '<ol class="bd-list">' + top.map(function (r, i) { return bdSealRow(r, i, max); }).join('') + '</ol>' +
-      '<button class="bd-more" type="button" data-seal-all="1">查看前 ' + Math.min(30, total) + ' 名 · 封单明细</button>' +
+      '<button class="bd-more" type="button" data-seal-all="' + esc(date || '') + '">查看前 ' + Math.min(30, total) + ' 名 · 封单明细</button>' +
       '</section>';
   }
 
-  function sealSheetHtml(sort) {
-    const S = BD.seal || {};
+  function sealSheetHtml(sort, date) {
+    const S = bdSealOf(date) || {};
     const rows = (S.rows || []).slice();
     const total = S.total || rows.length;
     const n = Math.min(30, rows.length);
@@ -1893,7 +1904,8 @@
     rows.sort(order[key] || order.sfr);
     const st = S.stats || {};
     const tabs = [['sfr', '封流比'], ['a', '封单额'], ['vs', '封单量']].map(function (t) {
-      return '<button class="ss-sort" type="button" role="tab" data-seal-sort="' + t[0] + '" aria-selected="' +
+      return '<button class="ss-sort" type="button" role="tab" data-seal-sort="' + t[0] +
+        '" data-seal-date="' + esc(date || '') + '" aria-selected="' +
         String(t[0] === key) + '">' + t[1] + '</button>';
     }).join('');
     const body = rows.slice(0, n).map(function (r, i) {
@@ -1916,8 +1928,8 @@
       '<div class="sheet-actions"><button class="btn ghost" type="button" data-close-sheet>关闭</button></div>';
   }
 
-  function bdSealHintCard() {
-    const S = BD.seal || {};
+  function bdSealHintCard(date) {
+    const S = bdSealOf(date) || {};
     const total = S.total || (S.rows || []).length;
     return '<section class="bd-card"><div class="bd-head"><h3>涨停封单</h3></div>' +
       '<span class="bd-cap">只按个股统计</span>' +
@@ -1926,10 +1938,10 @@
       '；板块维度没有封单一说，所以这里不列。</div></section>';
   }
 
-  function openSealSheet(sort) {
-    const S = BD.seal || {};
+  function openSealSheet(date, sort) {
+    const S = bdSealOf(date) || {};
     const total = S.total || (S.rows || []).length;
-    UI.openSheet('涨停封单 · 前 ' + Math.min(30, total) + ' 名', sealSheetHtml(sort), 'tall');
+    UI.openSheet((S.date ? S.date + ' · ' : '') + '涨停封单 · 前 ' + Math.min(30, total) + ' 名', sealSheetHtml(sort, date), 'tall');
   }
 
   function mfCard(date) {
@@ -1977,14 +1989,17 @@
     document.querySelectorAll('[data-bd-dim]').forEach(function (b) {
       b.setAttribute('aria-selected', String(b.dataset.bdDim === dim));
     });
-    const metrics = BD_METRICS[dim] || [];
+    // 「涨停封单总额」卡片已按用户要求下线（数据仍保留，数据跟踪的信号仍在用）；
+    // 封单改由「涨停封单」卡按当前选中日展示
+    const HIDDEN_METRIC = { fund: 1 };
+    const metrics = (BD_METRICS[dim] || []).filter(function (m) { return !HIDDEN_METRIC[m.key]; });
     const avail = metrics.filter(function (m) { return m.available; });
     const unavail = metrics.filter(function (m) { return !m.available; });
     // 有数据的指标在前，暂无数据源的指标统一排到最后；
     // 龙虎榜只有个股口径，板块维度不再重复展示
     flow.innerHTML = avail.map(function (m) {
       return bdMetricCard(m, dim, pack[m.key] || []);
-    }).join('') + (dim === 'stock' ? bdSealCard() : bdSealHintCard()) + (dim === 'stock' ? mfCard(date) : '') + unavail.map(function (m) {
+    }).join('') + (dim === 'stock' ? bdSealCard(date) : bdSealHintCard(date)) + (dim === 'stock' ? mfCard(date) : '') + unavail.map(function (m) {
       return bdMetricCard(m, dim, pack[m.key] || []);
     }).join('');
   }
@@ -2234,10 +2249,10 @@
     }
 
     const sealAll = event.target.closest('[data-seal-all]');
-    if (sealAll) { openSealSheet('sfr'); return; }
+    if (sealAll) { openSealSheet(sealAll.dataset.sealAll, 'sfr'); return; }
 
     const sealSort = event.target.closest('[data-seal-sort]');
-    if (sealSort) { sheetBody.innerHTML = sealSheetHtml(sealSort.dataset.sealSort); return; }
+    if (sealSort) { sheetBody.innerHTML = sealSheetHtml(sealSort.dataset.sealSort, sealSort.dataset.sealDate); return; }
 
     const dimBtn = event.target.closest('[data-bd-dim]');
     if (dimBtn) { store.set({ bdDim: dimBtn.dataset.bdDim }); renderMf(); return; }
