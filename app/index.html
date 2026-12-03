@@ -782,6 +782,32 @@
     .bd-flow .bd-card{padding:12px 34px 14px}
   }
 
+  /* ---------- 桌面鼠标横滑增强：手机（<900px）一条规则都不加 ----------
+     手指可以用触摸滑动，鼠标没有触摸：滚轮默认是纵向的，横滑容器的滚动条又被
+     scrollbar-width:none 隐藏，于是电脑上完全滑不动。这里补三件事：
+     ① 滚动条改成可见的细条（可拖、可点）；② 滚轮在横滑容器上转成横向翻页；
+     ③ 按住鼠标拖动横滑（JS 见页尾 desktopHScroll）。 */
+  @media (min-width:900px){
+    .bd-flow,.bd-strip,.ladder-wrap,.tk-scroll,.x-scroll,.sb-scroll,.mf-tabs,.day-row,.scope-row,.ladder-filter{
+      scrollbar-width:thin;scrollbar-color:#3c4c6b transparent}
+    .bd-flow::-webkit-scrollbar,.bd-strip::-webkit-scrollbar,.ladder-wrap::-webkit-scrollbar,
+    .tk-scroll::-webkit-scrollbar,.x-scroll::-webkit-scrollbar,.sb-scroll::-webkit-scrollbar,
+    .mf-tabs::-webkit-scrollbar,.day-row::-webkit-scrollbar,.scope-row::-webkit-scrollbar,
+    .ladder-filter::-webkit-scrollbar{display:block;height:7px}
+    .bd-flow::-webkit-scrollbar-thumb,.bd-strip::-webkit-scrollbar-thumb,.ladder-wrap::-webkit-scrollbar-thumb,
+    .tk-scroll::-webkit-scrollbar-thumb,.x-scroll::-webkit-scrollbar-thumb,.sb-scroll::-webkit-scrollbar-thumb,
+    .mf-tabs::-webkit-scrollbar-thumb,.day-row::-webkit-scrollbar-thumb,.scope-row::-webkit-scrollbar-thumb,
+    .ladder-filter::-webkit-scrollbar-thumb{background:#3c4c6b;border-radius:4px}
+    .bd-flow::-webkit-scrollbar-track,.ladder-wrap::-webkit-scrollbar-track,
+    .tk-scroll::-webkit-scrollbar-track,.x-scroll::-webkit-scrollbar-track{background:transparent}
+    .bd-flow,.bd-strip,.ladder-wrap,.tk-scroll,.x-scroll,.sb-scroll{cursor:grab}
+    .bd-flow.is-dragging,.bd-strip.is-dragging,.ladder-wrap.is-dragging,
+    .tk-scroll.is-dragging,.x-scroll.is-dragging,.sb-scroll.is-dragging{
+      cursor:grabbing;scroll-snap-type:none!important;user-select:none}
+    .is-dragging *{user-select:none}
+    .bd-flow{padding-bottom:2px}
+  }
+
   /* 启动页骨架条（首屏占位） */
   #bootSplash > i{display:block;width:26px;height:26px;border-radius:50%;border:2px solid #2a3444;border-top-color:#e2544c;animation:bootspin .8s linear infinite}
   .splash-bars{display:flex;flex-direction:column;gap:6px;width:170px;margin-top:6px}
@@ -3112,6 +3138,67 @@
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();
+})();
+</script>
+<script>
+/* 桌面鼠标横滑：手指滑动靠触摸，鼠标只能靠滚轮与拖拽（见 CSS @media min-width:900px） */
+(function desktopHScroll() {
+  var mq = window.matchMedia ? window.matchMedia('(min-width:900px)') : {matches: false};
+  var SEL = '.bd-flow,.bd-strip,.ladder-wrap,.tk-scroll,.x-scroll,.sb-scroll,.mf-tabs,.day-row,.scope-row,.ladder-filter';
+  function canScroll(el) { return el.scrollWidth - el.clientWidth > 2; }
+  function find(node) {
+    var el = node;
+    while (el && el.nodeType === 1 && el !== document.body) {
+      if (el.matches && el.matches(SEL) && canScroll(el)) return el;
+      el = el.parentElement;
+    }
+    return null;
+  }
+  /* 滚轮：只有容器自身不纵向滚动（大数据卡片流）时才接管，避免抢走页面上下滚 */
+  document.addEventListener('wheel', function (e) {
+    if (!mq.matches || e.ctrlKey) return;
+    var sc = find(e.target);
+    if (!sc) return;
+    if (window.getComputedStyle(sc).overflowY !== 'hidden') return;
+    var d = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+    if (!d) return;
+    e.preventDefault();
+    var step = sc.clientWidth * (sc.classList.contains('bd-flow') ? 1 : 0.8);
+    var left = sc.scrollLeft + (d > 0 ? step : -step);
+    if (sc.scrollTo) sc.scrollTo({ left: left, behavior: 'smooth' });
+    else sc.scrollLeft = left;
+  }, { passive: false });
+
+  /* 拖拽：按住左键横向拖动，超过 8px 才算拖（不干扰卡片内按钮点击） */
+  var drag = null;
+  document.addEventListener('pointerdown', function (e) {
+    if (!mq.matches || e.button !== 0 || e.pointerType === 'touch') return;
+    var sc = find(e.target);
+    if (!sc) return;
+    drag = { sc: sc, x: e.clientX, left: sc.scrollLeft, moved: false };
+  });
+  document.addEventListener('pointermove', function (e) {
+    if (!drag) return;
+    var dx = e.clientX - drag.x;
+    if (!drag.moved && Math.abs(dx) < 8) return;
+    drag.moved = true;
+    drag.sc.classList.add('is-dragging');
+    drag.sc.scrollLeft = drag.left - dx;
+  });
+  function endDrag() {
+    if (!drag) return;
+    var sc = drag.sc, moved = drag.moved;
+    drag = null;
+    sc.classList.remove('is-dragging');
+    if (moved) {
+      var kill = function (ev) { ev.preventDefault(); ev.stopPropagation(); };
+      document.addEventListener('click', kill, { capture: true, once: true });
+      setTimeout(function () { document.removeEventListener('click', kill, true); }, 0);
+    }
+  }
+  document.addEventListener('pointerup', endDrag);
+  document.addEventListener('pointercancel', endDrag);
+  window.addEventListener('blur', endDrag);
 })();
 </script>
 </body>
