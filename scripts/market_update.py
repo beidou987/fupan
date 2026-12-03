@@ -188,6 +188,64 @@ def ths_limit_up(compact):
     return total or len(out), out
 
 
+def seal_rows_of(pool, detail_map=None, day=""):
+    """全部涨停股的封单明细（同花顺涨停池），一只都不筛。
+
+    封流比 = 封单额 ÷ 流通市值 × 100，跨市值可比，是排序口径；
+    封成比 = 封单额 ÷ 当日成交额 × 100，一字板成交极小、该值常远超 100%，只作参考。
+    """
+    detail_map = detail_map or {}
+    out = []
+    for x in pool:
+        code, nm = x.get("code"), (x.get("name") or "").strip()
+        if not code or not nm:
+            continue
+        amt = float(x.get("order_amount") or 0)
+        vol = float(x.get("order_volume") or 0)
+        fmv = float(x.get("currency_value") or 0)
+        if amt <= 0 and vol <= 0:
+            continue
+        row = {
+            "c": code,
+            "n": nm,
+            "vs": int(round(vol / 100)),                      # 封单量（手）
+            "a": int(round(amt / 1e4)),                      # 封单额（万元）
+            "mv": round(fmv / 1e8, 1),                       # 流通市值（亿元）
+            "sfr": round(amt / fmv * 100, 2) if fmv > 0 else 0.0,
+            "d": x.get("high_days") or "",
+            "t": x.get("limit_up_type") or "",
+            "o": int(x.get("open_num") or 0),
+            "f": hms(x.get("first_limit_up_time")),
+            "r": (x.get("reason_type") or "").strip(),
+        }
+        det = detail_map.get(code) or {}
+        # 只有该股详情记录的正是当日，成交额才可用于封成比，避免跨日串数
+        traded = float(det.get("amount") or 0) * 1e8 if det.get("date") == day else 0.0
+        if amt > 0 and traded > 0:
+            row["scb"] = round(amt / traded * 100, 1)
+        out.append(row)
+    out.sort(key=lambda r: -r["sfr"])
+    return out
+
+
+def save_seal_arch(by_day, keep_days=90):
+    """涨停封单按日归档：{date: rows}，保留最近 90 个交易日。
+
+    封单是收盘时买一位置的挂单，只有当日快照、历史不可回补，只能逐日累积。
+    """
+    path = os.path.join(RAW, "seal-history.json")
+    try:
+        arch = json.load(open(path, encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        arch = {}
+    for day, rows in (by_day or {}).items():
+        if rows:
+            arch[day] = rows
+    keep = {d: arch[d] for d in sorted(arch)[-keep_days:]}
+    atomic_write(path, json.dumps(keep, ensure_ascii=False, separators=(",", ":")))
+    return keep
+
+
 HOT_URL = "https://dq.10jqka.com.cn/fuyao/hot_list_data/out/hot_list/v1/stock"
 
 
@@ -1017,7 +1075,7 @@ def build(dates, raw):
                  "东财不可达时回退同花顺个股资金流（全部委托口径，不是大单口径），两者不可跨源比较。"
                  "只有当日有效，历史交易日没有可比数据。"},
         {"key": "attack", "title": "进攻强度", "unit": "%", "available": True,
-         "desc": "自建口径：封单额 ÷ 成交额 × 100，衡量该股封板资金相对当日换手的坚决程度，与其他平台原值不可直接比较。"},
+         "desc": "自建口径：封单额 ÷ 流通市值 × 100（不用成交额做分母，一字板成交额极小会被放大到几千 %），衡量该股封板资金相对流通盘的坚决程度，与其他平台原值不可直接比较。"},
         {"key": "inflow", "title": "增量资金", "unit": "%", "available": True,
          "desc": "当日成交额相对于上一交易日的增长情况，可能反映交易活跃度的变化。"
                  "本页口径：当日涨停股逐只比较上一交易日成交额，剔除当日成交额不足 1 亿元的标的（新股、微盘会把倍数放大到失真）。"},
@@ -1138,6 +1196,34 @@ def build(dates, raw):
             sout[key] = rows[:10]
         bigdata["byDate"][day] = {"concept": out, "stock": sout}
         bigdata["dates"].append(day)
+
+    # ---- 涨停封单：当日全部涨停股（不筛市值、不截前 N），按封流比降序；前端展示前 30，全量按日归档
+    seal_by_day = {}
+    for day in dates:
+        pool = (ths_pools_raw.get(day) or {}).get("list") or []
+        if pool:
+            rows = seal_rows_of(pool, stocks_detail, day)
+            if rows:
+                seal_by_day[day] = rows
+    seal_hist = save_seal_arch(seal_by_day)
+    seal_day = ""
+    for day in reversed(dates):
+        if seal_by_day.get(day):
+            seal_day = day
+            break
+    seal_rows = seal_by_day.get(seal_day) or []
+    bigdata["seal"] = {
+        "date": seal_day,
+        "total": len(seal_rows),
+        "top": 30,
+        "rows": seal_rows,
+        "archivedDays": len(seal_hist),
+        "stats": {
+            "ge5": sum(1 for r in seal_rows if r["sfr"] >= 5),
+            "yizi": sum(1 for r in seal_rows if "一字" in (r.get("t") or "")),
+            "amount": round(sum(r["a"] for r in seal_rows) / 1e4, 2),
+        },
+    }
 
     now = datetime.now(CST)
     return {
