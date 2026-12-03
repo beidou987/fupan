@@ -37,6 +37,7 @@ RAW = os.path.join(ROOT, "data", "raw")
 CACHE = os.path.join(RAW, "track-daily.json")
 MCAP_CACHE = os.path.join(RAW, "track-mcap.json")
 HIST = os.path.join(RAW, "track-insight-history.json")
+SIG_ARCHIVE = os.path.join(RAW, "track-signals.json")
 
 METRICS = ["mainflow", "attack", "inflow", "fund", "hot"]
 BUCKETS = [("1-3", 1, 3), ("4-6", 4, 6), ("7-10", 7, 10)]
@@ -185,25 +186,62 @@ def fetch_mcap(codes, hint):
     return out
 
 
+def load_archive():
+    """信号归档：{日期: {指标: {代码: {rank, name, value}}}}。
+
+    为什么要有归档：app/data.json 的 bigdata 只保留最近 3 个交易日，数据跟踪若每天只从
+    这 3 天重建信号，信号日会随窗口滚动一起消失（11-27 的信号就是这么丢的）。
+    归档只追加、不删除，旧信号日永远保留，T+N 收益随日线缓存继续推进。
+    """
+    if os.path.exists(SIG_ARCHIVE):
+        try:
+            with open(SIG_ARCHIVE, encoding="utf-8") as fh:
+                d = json.load(fh)
+            if isinstance(d, dict):
+                return d
+        except Exception:  # noqa: BLE001
+            return {}
+    return {}
+
+
+def save_archive(arch):
+    os.makedirs(RAW, exist_ok=True)
+    keep = {d: arch[d] for d in sorted(arch)[-KEEP_DAYS * 2:]}
+    tmp = SIG_ARCHIVE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(keep, fh, ensure_ascii=False, separators=(",", ":"))
+    os.replace(tmp, SIG_ARCHIVE)
+    return keep
+
+
 def collect_signals(data):
-    """从 app/data.json 的 bigdata.byDate 里取个股维度各指标 Top10。"""
-    sig = []
-    bd = data.get("bigdata") or {}
-    by = bd.get("byDate") or {}
+    """把 bigdata.byDate 当前窗口里的个股 Top10 并入归档，返回归档里的全部信号。"""
+    arch = load_archive()
+    by = (data.get("bigdata") or {}).get("byDate") or {}
     for day in sorted(by):
         pack = (by[day] or {}).get("stock") or {}
+        slot = arch.setdefault(day, {})
         for m in METRICS:
             rows = pack.get(m) or []
+            if not rows:
+                continue
+            items = slot.setdefault(m, {})
             for i, r in enumerate(rows, 1):
                 sub = str(r.get("sub") or "")
                 code = sub.split("·")[0].strip()
                 if not (len(code) == 6 and code.isdigit()):
                     continue
-                sig.append({
-                    "d": day, "m": m, "rank": i, "code": code,
-                    "name": r.get("name") or code,
-                    "value": r.get("value"),
-                })
+                items[code] = {"rank": i, "name": r.get("name") or code,
+                               "value": r.get("value")}
+    arch = save_archive(arch)
+    sig = []
+    for day in sorted(arch):
+        for m in METRICS:
+            for code, it in ((arch[day] or {}).get(m) or {}).items():
+                sig.append({"d": day, "m": m, "rank": int(it.get("rank") or 0),
+                            "code": code, "name": it.get("name") or code,
+                            "value": it.get("value")})
+    sig.sort(key=lambda s: (s["d"], METRICS.index(s["m"]), s["rank"]))
     return sig
 
 
