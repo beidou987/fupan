@@ -252,6 +252,34 @@ def seal_rows_of(pool, detail_map=None, day=""):
     return out
 
 
+def save_bigdata_arch(by_day, keep_days=90):
+    """大数据「只有当日快照」的指标按日归档，保留最近 90 个交易日。
+
+    主力净流入 / 接力人气 / 大单净额三个指标的上游（东财数据中心资金流、同花顺热度榜）
+    只提供最新交易日，隔天就取不回来了。每天收盘后把当日算出来的结果存一份，
+    历史交易日直接读归档值，避免「昨天还有的榜今天变空」。
+    其余指标（进攻强度、增量资金、封单总额）可由涨停池与日线重算，不进归档。
+    """
+    path = os.path.join(RAW, "bigdata-arch.json")
+    try:
+        arch = json.load(open(path, encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        arch = {}
+    for day, rec in (by_day or {}).items():
+        if not day or not rec:
+            continue
+        keep_rec = arch.get(day) or {"concept": {}, "stock": {}}
+        for dim in ("concept", "stock"):
+            bucket = keep_rec.setdefault(dim, {})
+            for key, rows in (rec.get(dim) or {}).items():
+                if rows:
+                    bucket[key] = rows
+        arch[day] = keep_rec
+    keep = {d: arch[d] for d in sorted(arch)[-keep_days:]}
+    atomic_write(path, json.dumps(keep, ensure_ascii=False, separators=(",", ":")))
+    return keep
+
+
 def save_seal_arch(by_day, keep_days=90):
     """涨停封单按日归档：{date: rows}，保留最近 90 个交易日。
 
@@ -1047,7 +1075,9 @@ def build(dates, raw):
     # 由 scripts/fetch_flow_em.py 落盘。有当日数据时优先于同花顺（主力=超大单+大单口径）。
     emflow = load_opt("flow-em.json") or {}
     em_date = str(emflow.get("date") or "")[:10]
-    em_stocks = (emflow.get("stocks") or {}) if (em_date and dates and em_date == dates[-1]) else {}
+    # 只要快照日期落在本次展示窗口内就用它：东财资金流是「当日快照」，
+    # 但盘后那次抓取会留在 raw 里，第二天重算历史日时不该把它丢掉（12-01 就是这样丢的）。
+    em_stocks = (emflow.get("stocks") or {}) if (em_date and dates and em_date in dates) else {}
     em_boards = (emflow.get("boards") or []) if em_stocks else []
     em_ok = bool(em_stocks)
     cu_pairs = load_opt("concept-universe.json") or {}
@@ -1093,7 +1123,7 @@ def build(dates, raw):
          "desc": "该概念成分股当日主力资金净额合计（流入 − 流出），正值越大说明资金越偏进攻。"
                  "优先取东财数据中心当日个股资金流按板块成分股聚合（主力＝超大单＋大单）；"
                  "东财不可达时回退同花顺概念资金流（全部委托口径），两者口径不同、不可跨源比较。"
-                 "该数据只有当日快照，历史交易日没有可比数据。"},
+                 "东财与同花顺都只提供最新交易日，当日收盘后由本次运行取回并归档到 data/raw/bigdata-arch.json，历史交易日显示的是当天归档下来的结果。"},
         {"key": "attack", "title": "进攻强度", "unit": "%", "available": True,
          "desc": "自建口径：封单额 ÷ 成交额 × 100，衡量封板资金相对当日换手的坚决程度，与其他平台原值不可直接比较。"},
         {"key": "inflow", "title": "增量资金", "unit": "%", "available": True,
@@ -1113,7 +1143,7 @@ def build(dates, raw):
          "why": "本次运行未取到个股资金流（东财数据中心与同花顺均不可达，或当日尚未收盘），下次运行补全。",
          "desc": "单只股票当日主力资金净额（流入 − 流出）。优先取东财数据中心（主力＝超大单＋大单）；"
                  "东财不可达时回退同花顺个股资金流（全部委托口径，不是大单口径），两者不可跨源比较。"
-                 "只有当日有效，历史交易日没有可比数据。"},
+                 "东财与同花顺都只提供最新交易日，当日收盘后归档，历史交易日显示当天归档值。"},
         {"key": "attack", "title": "进攻强度", "unit": "%", "available": True,
          "desc": "自建口径：封单额 ÷ 流通市值 × 100（不用成交额做分母，一字板成交额极小会被放大到几千 %），衡量该股封板资金相对流通盘的坚决程度，与其他平台原值不可直接比较。"},
         {"key": "inflow", "title": "增量资金", "unit": "%", "available": True,
@@ -1123,16 +1153,19 @@ def build(dates, raw):
         {"key": "fund", "title": "涨停封单总额", "unit": "亿元", "available": True,
          "desc": "该股当日涨停封单金额，封单越大说明承接越坚决，取自同花顺涨停池封单额字段。"},
         {"key": "hot", "title": "接力人气", "unit": "万热度", "available": True,
-         "desc": "该股在同花顺热度榜的热度值，越高说明当日关注度越高；热度榜只有当日快照。"},
+         "desc": "该股在同花顺热度榜的热度值，越高说明当日关注度越高。热度榜只提供最新交易日，当日收盘后归档，历史交易日显示当天归档值。"},
         {"key": "dde", "title": "大单净额", "unit": "亿元", "available": bool(em_stocks),
          "why": "东财 push2 与通达信 DDE 原值都取不到；本页改用东财数据中心的大单流入−流出，取不到时不显示该卡片。",
          "desc": "该股当日大单净额＝大单流入 − 大单流出（东财口径，不含超大单），用来判断大资金是净买还是净卖。"
-                 "它与通达信 DDE 决策系统不是同一套算法，数值不可直接对比；只有当日有效。"},
+                 "它与通达信 DDE 决策系统不是同一套算法，数值不可直接对比。东财只提供最新交易日，当日收盘后归档，历史交易日显示当天归档值。"},
     ]
     bigdata = {"dates": [], "metrics": BIGDATA_METRICS, "stockMetrics": STOCK_METRICS,
                "byDate": {}, "flowDate": flow_date, "stockFlowDate": sflow_date,
                "emFlowDate": em_date if em_ok else "",
                "flowSource": ("em" if em_ok else ("ths" if flow_rows else ""))}
+    # 只有当日快照、隔天取不回来的指标：主力净流入 / 接力人气 / 大单净额
+    BIGDATA_ARCH_KEYS = ("mainflow", "hot", "dde")
+    bigdata_arch = load_opt("bigdata-arch.json") or {}
     for day in dates:
         blocks = ths_blocks_raw.get(day) or []
         limit_map = {x.get("code"): x for x in ((ths_pools_raw.get(day) or {}).get("list") or [])}
@@ -1227,6 +1260,13 @@ def build(dates, raw):
                 srec.setdefault("dde", []).append(
                     {"name": v["n"], "sub": "%s · 大单净额" % code, "value": v["d"]})
 
+        # 当日没取到的「只有当日快照」指标，用归档里这一天的结果补位
+        arch_day = bigdata_arch.get(day) or {}
+        for dim, cur in (("concept", rec), ("stock", srec)):
+            for key, rows in (arch_day.get(dim) or {}).items():
+                if rows and not cur.get(key):
+                    cur[key] = [dict(r) for r in rows]
+
         out = {}
         for key, rows in rec.items():
             rows.sort(key=lambda x: -x["value"])
@@ -1237,6 +1277,15 @@ def build(dates, raw):
             sout[key] = rows[:10]
         bigdata["byDate"][day] = {"concept": out, "stock": sout}
         bigdata["dates"].append(day)
+
+    # 把本次算出的当日快照写进归档，明天重算历史日时还能读回来
+    arch_new = {}
+    for day in bigdata["dates"]:
+        block = bigdata["byDate"].get(day) or {}
+        arch_new[day] = {dim: {k: v for k, v in (block.get(dim) or {}).items()
+                               if k in BIGDATA_ARCH_KEYS and v}
+                         for dim in ("concept", "stock")}
+    bigdata["archivedDays"] = len(save_bigdata_arch(arch_new))
 
     # ---- 涨停封单：当日全部涨停股（不筛市值、不截前 N），按封流比降序；前端展示前 30，全量按日归档
     seal_by_day = {}
