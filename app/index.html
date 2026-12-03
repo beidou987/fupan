@@ -1864,15 +1864,16 @@
     const head = '<div class="bd-head"><h3>涨停封单</h3>' +
       '<button class="bd-q" type="button" data-bd-q="seal:seal" aria-label="涨停封单口径说明">?</button></div>';
     if (!rows.length) {
-      return '<section class="bd-card">' + head + '<div class="bd-empty"><b>当日暂无封单数据</b>' +
-        '封单量、封单额取自同花顺涨停池，只有当日快照，历史交易日无法回补。</div></section>';
+      return '<section class="bd-card">' + head + '<div class="bd-empty"><b>当前数据文件还没有封单字段</b>' +
+        '多半是页面仍在用本地缓存的旧版数据（封单功能随后才上线）。下拉刷新一次或关掉重开，就会显示；' +
+        '封单是收盘时买一的挂单，只有当日快照，历史交易日无法回补。</div></section>';
     }
     const total = S.total || rows.length;
     const n = Math.min(10, rows.length);
     const top = rows.slice(0, n);
     const max = Math.max.apply(null, top.map(function (r) { return Math.abs(r.sfr); }).concat([0.01]));
     return '<section class="bd-card">' + head +
-      '<span class="bd-cap">全部 ' + total + ' 只涨停 · 封流比前 ' + n + '</span>' +
+      '<span class="bd-cap">' + (S.date ? S.date + ' · ' : '') + '全部 ' + total + ' 只涨停 · 封流比前 ' + n + '</span>' +
       '<ol class="bd-list">' + top.map(function (r, i) { return bdSealRow(r, i, max); }).join('') + '</ol>' +
       '<button class="bd-more" type="button" data-seal-all="1">查看前 ' + Math.min(30, total) + ' 名 · 封单明细</button>' +
       '</section>';
@@ -1913,6 +1914,16 @@
       '封流比＝封单额÷流通市值×100，消掉市值与股价差异、跨股票可比，排序用它；封成比＝封单额÷当日成交额×100，' +
       '一字板成交极小、该值常远超 100%，只作参考。封单是收盘时买一的挂单，盘中会随撤单变化，只有当日快照。</p>' +
       '<div class="sheet-actions"><button class="btn ghost" type="button" data-close-sheet>关闭</button></div>';
+  }
+
+  function bdSealHintCard() {
+    const S = BD.seal || {};
+    const total = S.total || (S.rows || []).length;
+    return '<section class="bd-card"><div class="bd-head"><h3>涨停封单</h3></div>' +
+      '<span class="bd-cap">只按个股统计</span>' +
+      '<div class="bd-empty"><b>切到「个股」维度查看</b>封单量、封单额与封流比都按单只股票算' +
+      (total ? '，当日共 ' + total + ' 只涨停股有封单' : '') +
+      '；板块维度没有封单一说，所以这里不列。</div></section>';
   }
 
   function openSealSheet(sort) {
@@ -1973,7 +1984,7 @@
     // 龙虎榜只有个股口径，板块维度不再重复展示
     flow.innerHTML = avail.map(function (m) {
       return bdMetricCard(m, dim, pack[m.key] || []);
-    }).join('') + (dim === 'stock' ? bdSealCard() : '') + (dim === 'stock' ? mfCard(date) : '') + unavail.map(function (m) {
+    }).join('') + (dim === 'stock' ? bdSealCard() : bdSealHintCard()) + (dim === 'stock' ? mfCard(date) : '') + unavail.map(function (m) {
       return bdMetricCard(m, dim, pack[m.key] || []);
     }).join('');
   }
