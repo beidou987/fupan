@@ -1832,8 +1832,8 @@
         '</div></section>';
     }
     if (!rows.length) {
-      const why = (m.key === 'hot' || m.key === 'mainflow')
-        ? '该指标只有当日快照，历史交易日没有可比数据。'
+      const why = (m.key === 'hot' || m.key === 'mainflow' || m.key === 'dde')
+        ? '该指标只有当日快照，历史交易日没有取回的数据，切到最新交易日才能看到。'
         : '该日明细缺失，等待下次运行补全。';
       return '<section class="bd-card">' + head + '<div class="bd-empty"><b>该日暂无数据</b>' + why + '</div></section>';
     }
