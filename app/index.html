@@ -750,6 +750,8 @@
   .bd-mflist .mf-row{flex:1;min-height:0}
 
   /* 试用结束后的受限期：榜单只露前 3 名、明细表整体遮住，兑换码解锁后恢复全量 */
+  .bd-flow .bd-list.is-locked{justify-content:flex-start;gap:12px}
+  .bd-flow .bd-list.is-locked .bd-row{flex:0 0 auto;min-height:34px}
   .lock-card{justify-content:center;align-items:flex-start;gap:9px}
   .lock-card h3{font-size:13.5px}
   .lock-card p{margin:0;color:var(--dim);font-size:11.5px;line-height:1.75}
@@ -1879,8 +1881,9 @@
       return '<section class="bd-card">' + head + '<div class="bd-empty"><b>该日暂无数据</b>' + why + '</div></section>';
     }
     const max = Math.max.apply(null, rows.map(function (r) { return Math.abs(r.value); }).concat([0.01]));
-    return '<section class="bd-card">' + head + '<ol class="bd-list">' +
-      rows.map(function (r, i) { return bdRow(r, i, m.unit, max); }).join('') + '</ol></section>';
+    return '<section class="bd-card">' + head + '<ol class="bd-list' + (locked ? ' is-locked' : '') + '">' +
+      rows.map(function (r, i) { return bdRow(r, i, m.unit, max); }).join('') + '</ol>' +
+      (locked ? '<button class="bd-more" type="button" data-lock-unlock>解锁查看完整 TOP10</button>' : '') + '</section>';
   }
 
   /* 涨停封单：抓全部涨停股，按封流比（封单额÷流通市值）排序；卡片前 10、弹层前 30 */
