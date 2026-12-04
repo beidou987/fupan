@@ -2071,6 +2071,8 @@
     if (dateEl) dateEl.textContent = date;
     renderBd(date);
   }
+  /* 门禁判定在页尾脚本里，判定完派发 access:change；大数据页在这种作用域内，自己监听一次 */
+  document.addEventListener('access:change', function () { try { renderMf(); } catch (e) {} });
 
   /* ---------------- 连板梯队 ---------------- */
   const LADDER_DATES = (window.REAL_DATA.ladder.dates || window.REAL_DATA.dates || []).slice();
@@ -2716,7 +2718,6 @@
     }
   });
   document.addEventListener('access:change', function () {
-    try { renderMf(); } catch (e) {}
     try { renderTrack(); } catch (e) {}
   });
   (function () {
