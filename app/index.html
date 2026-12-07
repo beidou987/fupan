@@ -1376,18 +1376,28 @@
     const cur = store.get('newsDay') || 'all';
     const counts = dayCounts();
     const total = counts.reduce(function (n, c) { return n + c.n; }, 0);
-    const latest = counts.length ? counts[0] : null;
-    const prev = counts.length > 1 ? counts[1] : null;
-    const fixed = [];
-    if (latest) fixed.push(latest.day);
-    if (prev) fixed.push(prev.day);
+    /* 中间两档固定成「昨天 / 前一日」两个自然日：当天没归档就明写「无」，
+       不再让胶囊静默跳过——用户问「周日的消息呢」时，这一格就是答案 */
+    const map = {};
+    counts.forEach(function (c) { map[c.day] = c.n; });
+    const yDay = shiftDayStr(TODAY_STR, -1);
+    const pDay = shiftDayStr(TODAY_STR, -2);
+    const lastDay = counts.length ? counts[0].day : '';
+    const thirdDay = map[pDay] ? pDay : lastDay;
+    const fixed = [yDay, thirdDay];
     const calOn = cur !== 'all' && fixed.indexOf(cur) === -1;
     function chip(day, label) {
       return '<button type="button" class="day-chip" data-news-day="' + day + '" aria-pressed="' + (cur === day) + '">' + esc(label) + '</button>';
     }
-    const chips = [chip('all', '全部 ' + total)];
-    if (latest) chips.push(chip(latest.day, relLabel(latest.day) + ' · ' + latest.n));
-    if (prev) chips.push(chip(prev.day, relLabel(prev.day) + ' · ' + prev.n));
+    function dayChip(day, word) {
+      const n = map[day] || 0;
+      if (!n) {
+        return '<button type="button" class="day-chip is-empty" data-news-empty="' + day + '">' + esc(word + ' · 无') + '</button>';
+      }
+      return chip(day, word + ' · ' + n);
+    }
+    const chips = [chip('all', '全部 ' + total), dayChip(yDay, '昨天')];
+    if (thirdDay) chips.push(dayChip(thirdDay, thirdDay === pDay ? '前一日' : relLabel(thirdDay)));
     chips.push('<button type="button" class="day-chip is-cal" data-news-cal aria-pressed="' + calOn + '">' +
       esc(calOn ? '日历 · ' + dayLabel(cur) : '日历') + '</button>');
     bar.innerHTML = chips.join('');
@@ -1888,6 +1898,11 @@
     newsDays.addEventListener('click', function (event) {
       const cal = event.target.closest('[data-news-cal]');
       if (cal) { openNewsCalendar(); return; }
+      const empty = event.target.closest('[data-news-empty]');
+      if (empty && UI.toast) {
+        UI.toast(dayLabel(empty.dataset.newsEmpty) + ' 没有归档消息');
+        return;
+      }
       const btn = event.target.closest('[data-news-day]');
       if (!btn) return;
       store.set({ newsDay: btn.dataset.newsDay });
