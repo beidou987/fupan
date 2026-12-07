@@ -597,6 +597,22 @@
   .day-chip{flex:0 0 auto;padding:4px 10px;border-radius:999px;border:1px solid var(--line-strong);background:rgba(255,255,255,.03);color:#aab6cc;font-size:11.5px;line-height:1.5;cursor:pointer;font-family:inherit}
   .day-chip[aria-pressed="true"]{background:rgba(124,92,255,.22);border-color:rgba(150,120,255,.75);color:#e8ecf8}
   .day-chip.is-empty{opacity:.45}
+  .day-chip.is-cal[aria-pressed="true"]{background:rgba(192,122,63,.2);border-color:rgba(231,154,92,.7);color:#f0c49a}
+  .cal-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 10px}
+  .cal-head span{font-size:13px;font-weight:600;color:#e8ecf8}
+  .cal-nav{width:34px;height:30px;border-radius:8px;border:1px solid var(--line-strong);background:rgba(255,255,255,.04);color:#cfd7e6;font-size:15px;line-height:1;font-family:inherit}
+  .cal-nav:disabled{opacity:.32}
+  .cal-week{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin:0 0 4px}
+  .cal-week span{text-align:center;font-size:10.5px;color:var(--dim)}
+  .cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+  .cal-cell{position:relative;aspect-ratio:1/1;display:flex;align-items:center;justify-content:center;
+    border-radius:8px;border:1px solid transparent;background:rgba(255,255,255,.035);color:#cfd7e6;
+    font-size:12px;font-family:inherit;padding:0}
+  .cal-cell b{font-weight:500}
+  .cal-cell i{position:absolute;right:4px;top:3px;font-style:normal;font-size:9px;color:#8fa0bb}
+  .cal-cell.is-empty{opacity:.3;background:transparent}
+  .cal-cell.is-blank{background:transparent;border:0}
+  .cal-cell.is-on{background:rgba(124,92,255,.26);border-color:rgba(150,120,255,.75);color:#fff}
   .news-day{margin:0 0 16px}
   .news-day-head{display:flex;align-items:baseline;gap:8px;margin:0 0 8px;padding:0 2px;border-bottom:1px solid var(--line);padding-bottom:6px}
   .news-day-head b{font-size:13px;letter-spacing:.02em;color:#e8ecf8}
@@ -1336,17 +1352,96 @@
     });
   }
 
+  /* 日期筛选只留四档：全部 / 最近一日 / 前一日 / 日历；更早的日期走日历弹层 */
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+  const TODAY_STR = (function () {
+    const d = new Date();
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+  })();
+  function shiftDayStr(day, n) {
+    const p = String(day).split('-');
+    const dt = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]) + n);
+    return dt.getFullYear() + '-' + pad2(dt.getMonth() + 1) + '-' + pad2(dt.getDate());
+  }
+  function relLabel(day) {
+    if (day === TODAY_STR) return '今天';
+    if (day === shiftDayStr(TODAY_STR, -1)) return '昨天';
+    if (day === shiftDayStr(TODAY_STR, -2)) return '前一日';
+    return dayLabel(day);
+  }
+
   function renderDays() {
     const bar = document.getElementById('newsDays');
     if (!bar) return;
     const cur = store.get('newsDay') || 'all';
     const counts = dayCounts();
     const total = counts.reduce(function (n, c) { return n + c.n; }, 0);
-    const chips = ['<button type="button" class="day-chip" data-news-day="all" aria-pressed="' + (cur === 'all') + '">全部 ' + total + '</button>'];
-    counts.forEach(function (c) {
-      chips.push('<button type="button" class="day-chip' + (c.n ? '' : ' is-empty') + '" data-news-day="' + c.day + '" aria-pressed="' + (cur === c.day) + '">' + dayLabel(c.day) + ' · ' + c.n + '</button>');
-    });
+    const latest = counts.length ? counts[0] : null;
+    const prev = counts.length > 1 ? counts[1] : null;
+    const fixed = [];
+    if (latest) fixed.push(latest.day);
+    if (prev) fixed.push(prev.day);
+    const calOn = cur !== 'all' && fixed.indexOf(cur) === -1;
+    function chip(day, label) {
+      return '<button type="button" class="day-chip" data-news-day="' + day + '" aria-pressed="' + (cur === day) + '">' + esc(label) + '</button>';
+    }
+    const chips = [chip('all', '全部 ' + total)];
+    if (latest) chips.push(chip(latest.day, relLabel(latest.day) + ' · ' + latest.n));
+    if (prev) chips.push(chip(prev.day, relLabel(prev.day) + ' · ' + prev.n));
+    chips.push('<button type="button" class="day-chip is-cal" data-news-cal aria-pressed="' + calOn + '">' +
+      esc(calOn ? '日历 · ' + dayLabel(cur) : '日历') + '</button>');
     bar.innerHTML = chips.join('');
+  }
+
+  /* 日历弹层：有消息的日期可点，选中即按该日筛选 */
+  function calMap() {
+    const map = {};
+    dayCounts().forEach(function (c) { map[c.day] = c.n; });
+    return map;
+  }
+
+  function calHtml(y, m, cur) {
+    const map = calMap();
+    const days = Object.keys(map).sort();
+    const firstDay = days[0] || TODAY_STR;
+    const lastDay = days[days.length - 1] || TODAY_STR;
+    const firstM = new Date(Number(firstDay.slice(0, 4)), Number(firstDay.slice(5, 7)) - 1, 1);
+    const lastM = new Date(Number(lastDay.slice(0, 4)), Number(lastDay.slice(5, 7)) - 1, 1);
+    const curM = new Date(y, m, 1);
+    const startPad = new Date(y, m, 1).getDay();
+    const total = new Date(y, m + 1, 0).getDate();
+    const cells = [];
+    for (let i = 0; i < startPad; i++) cells.push('<span class="cal-cell is-blank"></span>');
+    for (let d = 1; d <= total; d++) {
+      const ds = y + '-' + pad2(m + 1) + '-' + pad2(d);
+      const n = map[ds] || 0;
+      cells.push('<button type="button" class="cal-cell' + (n ? '' : ' is-empty') + (ds === cur ? ' is-on' : '') + '"' +
+        (n ? ' data-cal-day="' + ds + '"' : ' disabled') + '><b>' + d + '</b>' + (n ? '<i>' + n + '</i>' : '') + '</button>');
+    }
+    return '<div class="cal-head"><button type="button" class="cal-nav" data-cal-move="-1"' + (curM > firstM ? '' : ' disabled') + '>‹</button>' +
+      '<span>' + y + ' 年 ' + (m + 1) + ' 月</span>' +
+      '<button type="button" class="cal-nav" data-cal-move="1"' + (curM < lastM ? '' : ' disabled') + '>›</button></div>' +
+      '<div class="cal-week">' + ['日', '一', '二', '三', '四', '五', '六'].map(function (w) { return '<span>' + w + '</span>'; }).join('') + '</div>' +
+      '<div class="cal-grid">' + cells.join('') + '</div>' +
+      '<p class="field-hint" style="margin-top:10px">只有当天有消息的日期能点，右上角小字是条数；灰掉的日期当日没有归档消息（周末没有取数时就会空）。</p>' +
+      '<div class="sheet-actions"><button class="btn ghost" type="button" data-cal-all>回到全部</button>' +
+      '<button class="btn ghost" type="button" data-close-sheet>关闭</button></div>';
+  }
+
+  const calState = { y: 0, m: 0 };
+  function paintCal() {
+    const box = document.getElementById('calBox');
+    if (!box) return;
+    box.innerHTML = calHtml(calState.y, calState.m, store.get('newsDay') || 'all');
+  }
+  function openNewsCalendar() {
+    const cur = store.get('newsDay') || 'all';
+    const map = calMap();
+    const days = Object.keys(map).sort();
+    const anchor = (cur !== 'all' && map[cur]) ? cur : (days[days.length - 1] || TODAY_STR);
+    calState.y = Number(anchor.slice(0, 4));
+    calState.m = Number(anchor.slice(5, 7)) - 1;
+    UI.openSheet('按日期查看消息', '<div id="calBox">' + calHtml(calState.y, calState.m, cur) + '</div>', 'tall');
   }
 
   function newsCard(item) {
@@ -1791,12 +1886,37 @@
   const newsDays = document.getElementById('newsDays');
   if (newsDays) {
     newsDays.addEventListener('click', function (event) {
+      const cal = event.target.closest('[data-news-cal]');
+      if (cal) { openNewsCalendar(); return; }
       const btn = event.target.closest('[data-news-day]');
       if (!btn) return;
       store.set({ newsDay: btn.dataset.newsDay });
       renderNews();
     });
   }
+  /* 日历弹层内的翻月 / 选日 / 回到全部 */
+  document.addEventListener('click', function (event) {
+    const move = event.target.closest('[data-cal-move]');
+    if (move) {
+      const d = new Date(calState.y, calState.m + Number(move.dataset.calMove), 1);
+      calState.y = d.getFullYear();
+      calState.m = d.getMonth();
+      paintCal();
+      return;
+    }
+    const pick = event.target.closest('[data-cal-day]');
+    if (pick) {
+      store.set({ newsDay: pick.dataset.calDay });
+      UI.closeSheet();
+      renderNews();
+      return;
+    }
+    if (event.target.closest('[data-cal-all]')) {
+      store.set({ newsDay: 'all' });
+      UI.closeSheet();
+      renderNews();
+    }
+  });
 
   const sectorSearch = document.getElementById('sectorSearch');
   if (sectorSearch) {
