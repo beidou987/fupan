@@ -456,6 +456,8 @@
   .tk-days{display:flex;flex-wrap:wrap;gap:6px;padding:10px 0 2px}
   .tk-day{flex:none;font-size:11px;padding:4px 10px;border-radius:20px;border:1px solid var(--line-strong);color:var(--dim);background:transparent}
   .tk-day.is-on{background:rgba(139,123,255,.18);border-color:rgba(139,123,255,.5);color:#cfc6ff}
+  .tk-day.is-empty{opacity:.45}
+  .tk-day.is-cal{color:#f0c49a;border-color:rgba(231,154,92,.55)}
   .tk-sec{margin-top:14px}
   .tk-sec-h{display:flex;align-items:baseline;gap:6px;font-size:12.5px;font-weight:600;color:var(--text);margin:0 0 6px}
   .tk-sec-h em{font-style:normal;font-size:10.5px;color:var(--dim);font-weight:400}
@@ -2623,7 +2625,7 @@
     var HS = [0];
     for (var i = 1; i <= 21; i++) HS.push(i);
     var p = T.progress;
-    var state = { day: 'INSIGHT' };
+    var state = { day: store.get('tkDay') || 'INSIGHT' };
     function fmt(v) { return (v > 0 ? '+' : '') + Number(v).toFixed(2); }
     function clsOf(v) { return v > 0 ? 'up' : (v < 0 ? 'down' : 'flat'); }
     function dayList() {
@@ -2722,15 +2724,93 @@
       });
       return html + '</tbody></table></div>';
     }
+    function p2n(n) { return (n < 10 ? '0' : '') + n; }
+    function todayStr() {
+      var d = new Date();
+      return d.getFullYear() + '-' + p2n(d.getMonth() + 1) + '-' + p2n(d.getDate());
+    }
+    function shiftDay(day, n) {
+      var p0 = String(day).split('-');
+      var dt = new Date(Number(p0[0]), Number(p0[1]) - 1, Number(p0[2]) + n);
+      return dt.getFullYear() + '-' + p2n(dt.getMonth() + 1) + '-' + p2n(dt.getDate());
+    }
+    function dayCountMap() {
+      var map = {};
+      T.signals.forEach(function (r) { map[r.d] = (map[r.d] || 0) + 1; });
+      return map;
+    }
+
+    /* 和消息面一致：中间两格固定成「昨天 / 前一日」两个自然日，没有信号就写「无」；
+       更早的日子走日历弹层，不再一字排开堆一排日期 */
     function chipsHtml(day) {
-      return '<div class="tk-days">' +
+      var map = dayCountMap();
+      var days = Object.keys(map).sort();
+      var latest = days.length ? days[days.length - 1] : '';
+      var today = todayStr();
+      var yDay = shiftDay(today, -1);
+      var pDay = shiftDay(today, -2);
+      var third = map[pDay] ? pDay : latest;
+      var fixed = [yDay, third];
+      var calOn = day !== 'INSIGHT' && day !== 'ALL' && fixed.indexOf(day) === -1;
+      function plain(d, label) {
+        return '<button class="tk-day' + (d === day ? ' is-on' : '') + '" type="button" data-tk-day="' + d + '">' + label + '</button>';
+      }
+      function counted(d, word) {
+        var n = map[d] || 0;
+        if (!n) return '<button class="tk-day is-empty" type="button" data-tk-empty="' + d + '">' + word + ' · 无</button>';
+        return plain(d, word + ' · ' + n);
+      }
+      var html = '<div class="tk-days">' +
         '<button class="tk-day tk-ins-btn' + (day === 'INSIGHT' ? ' is-on' : '') +
         '" type="button" data-tk-day="INSIGHT">洞察分析</button>' +
-        '<button class="tk-day' + (day === 'ALL' ? ' is-on' : '') + '" type="button" data-tk-day="ALL">全部</button>' +
-        dayList().map(function (d) {
-          return '<button class="tk-day' + (d === day ? ' is-on' : '') + '" type="button" data-tk-day="' + d + '">' +
-            d.slice(5) + '</button>';
-        }).join('') + '</div>';
+        plain('ALL', '全部') + counted(yDay, '昨天');
+      if (third) html += third === pDay ? counted(pDay, '前一日') : counted(third, '最近 ' + third.slice(5));
+      html += '<button class="tk-day is-cal' + (calOn ? ' is-on' : '') + '" type="button" data-tk-cal>' +
+        (calOn ? '日历 · ' + day.slice(5) : '日历') + '</button>';
+      return html + '</div>';
+    }
+
+    /* 日历弹层：只有产生过榜单信号的交易日可点，右上角小字是当日信号条数 */
+    var tkcState = { y: 0, m: 0 };
+    function trackCalHtml(y, m, cur) {
+      var map = dayCountMap();
+      var days = Object.keys(map).sort();
+      var firstDay = days[0] || todayStr();
+      var lastDay = days.length ? days[days.length - 1] : todayStr();
+      var firstM = new Date(Number(firstDay.slice(0, 4)), Number(firstDay.slice(5, 7)) - 1, 1);
+      var lastM = new Date(Number(lastDay.slice(0, 4)), Number(lastDay.slice(5, 7)) - 1, 1);
+      var curM = new Date(y, m, 1);
+      var padN = new Date(y, m, 1).getDay();
+      var totalD = new Date(y, m + 1, 0).getDate();
+      var cells = [];
+      for (var i = 0; i < padN; i++) cells.push('<span class="cal-cell is-blank"></span>');
+      for (var d = 1; d <= totalD; d++) {
+        var ds = y + '-' + p2n(m + 1) + '-' + p2n(d);
+        var n = map[ds] || 0;
+        cells.push('<button type="button" class="cal-cell' + (n ? '' : ' is-empty') + (ds === cur ? ' is-on' : '') + '"' +
+          (n ? ' data-tkc-day="' + ds + '"' : ' disabled') + '><b>' + d + '</b>' + (n ? '<i>' + n + '</i>' : '') + '</button>');
+      }
+      return '<div class="cal-head"><button type="button" class="cal-nav" data-tkc-move="-1"' + (curM > firstM ? '' : ' disabled') + '>‹</button>' +
+        '<span>' + y + ' 年 ' + (m + 1) + ' 月</span>' +
+        '<button type="button" class="cal-nav" data-tkc-move="1"' + (curM < lastM ? '' : ' disabled') + '>›</button></div>' +
+        '<div class="cal-week">' + ['日', '一', '二', '三', '四', '五', '六'].map(function (w) { return '<span>' + w + '</span>'; }).join('') + '</div>' +
+        '<div class="cal-grid">' + cells.join('') + '</div>' +
+        '<p class="field-hint" style="margin-top:10px">只有产生过榜单信号的交易日能点，右上角小字是当日信号条数；周末与节假日不产生信号，所以是灰的。</p>' +
+        '<div class="sheet-actions"><button class="btn ghost" type="button" data-tkc-all>回到全部</button>' +
+        '<button class="btn ghost" type="button" data-close-sheet>关闭</button></div>';
+    }
+    function paintTrackCal() {
+      var b = document.getElementById('tkcBox');
+      if (b) b.innerHTML = trackCalHtml(tkcState.y, tkcState.m, store.get('tkDay') || 'INSIGHT');
+    }
+    function openTrackCalendar() {
+      var cur = store.get('tkDay') || 'INSIGHT';
+      var map = dayCountMap();
+      var days = Object.keys(map).sort();
+      var anchorDay = (map[cur] ? cur : (days[days.length - 1] || todayStr()));
+      tkcState.y = Number(anchorDay.slice(0, 4));
+      tkcState.m = Number(anchorDay.slice(5, 7)) - 1;
+      UI.openSheet('按信号日查看', '<div id="tkcBox">' + trackCalHtml(tkcState.y, tkcState.m, cur) + '</div>', 'tall');
     }
     function insightHtml() {
       var I = T.insight;
@@ -2832,16 +2912,55 @@
           '一字板买不进的不计入统计。满 22 个交易日才有 T+21。</p>';
       return '<div class="tk-wrap">' + headHtml(day) + '<div class="tk-body">' + body + '</div></div>';
     }
-    function paint() { box.innerHTML = render(); }
+    function paint() {
+      box.innerHTML = render();
+      window.TRACK_PAINT = paint;
+      window.TRACK_STATE = state;
+      window.TRACK_CAL_PAINT = function (y, m) { tkcState.y = y; tkcState.m = m; paintTrackCal(); };
+    }
     if (!box.dataset.bound) {
       box.addEventListener('click', function (e) {
+        var cal = e.target.closest('[data-tk-cal]');
+        if (cal) { openTrackCalendar(); return; }
+        var empty = e.target.closest('[data-tk-empty]');
+        if (empty && UI.toast) { UI.toast(empty.dataset.tkEmpty.slice(5) + ' 没有榜单信号'); return; }
         var d = e.target.closest('[data-tk-day]');
-        if (d) { state.day = d.dataset.tkDay; paint(); }
+        if (d) { state.day = d.dataset.tkDay; store.set({ tkDay: state.day }); paint(); }
       });
       box.dataset.bound = '1';
     }
     box.dataset.ready = '1';
     paint();
+  }
+  /* 数据跟踪日历弹层：翻月 / 选日 / 回到全部 */
+  if (!window.__tkcBound) {
+    document.addEventListener('click', function (e) {
+      var move = e.target.closest('[data-tkc-move]');
+      if (move) {
+        var box2 = document.getElementById('tkcBox');
+        var head = box2 ? box2.querySelector('.cal-head span') : null;
+        var mTxt = head ? head.textContent.match(/(\d{4})\s*年\s*(\d+)\s*月/) : null;
+        if (!mTxt || !window.TRACK_CAL_PAINT) return;
+        var nd = new Date(Number(mTxt[1]), Number(mTxt[2]) - 1 + Number(move.dataset.tkcMove), 1);
+        window.TRACK_CAL_PAINT(nd.getFullYear(), nd.getMonth());
+        return;
+      }
+      var pick = e.target.closest('[data-tkc-day]');
+      if (pick) {
+        store.set({ tkDay: pick.dataset.tkcDay });
+        if (window.TRACK_STATE) window.TRACK_STATE.day = pick.dataset.tkcDay;
+        if (window.TRACK_PAINT) window.TRACK_PAINT();
+        UI.closeSheet();
+        return;
+      }
+      if (e.target.closest('[data-tkc-all]')) {
+        store.set({ tkDay: 'ALL' });
+        if (window.TRACK_STATE) window.TRACK_STATE.day = 'ALL';
+        if (window.TRACK_PAINT) window.TRACK_PAINT();
+        UI.closeSheet();
+      }
+    });
+    window.__tkcBound = 1;
   }
   // setView 与本函数不在同一作用域，用事件串起来；首屏若直接落在数据跟踪页也补一次渲染
   document.addEventListener('track:ensure', function () {
