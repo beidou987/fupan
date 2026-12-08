@@ -1384,8 +1384,9 @@
     counts.forEach(function (c) { map[c.day] = c.n; });
     const yDay = shiftDayStr(TODAY_STR, -1);
     const pDay = shiftDayStr(TODAY_STR, -2);
-    const lastDay = counts.length ? counts[0].day : '';
-    const thirdDay = map[pDay] ? pDay : lastDay;
+    const ordered = counts.map(function (c) { return c.day; });
+    const recentNotY = ordered.filter(function (d) { return d !== yDay; });
+    const thirdDay = map[pDay] ? pDay : (recentNotY[0] || '');
     const fixed = [yDay, thirdDay];
     const calOn = cur !== 'all' && fixed.indexOf(cur) === -1;
     function chip(day, label) {
@@ -2749,7 +2750,9 @@
       var today = todayStr();
       var yDay = shiftDay(today, -1);
       var pDay = shiftDay(today, -2);
-      var third = map[pDay] ? pDay : latest;
+      /* 第三格不能和「昨天」重复：前一日没有数据时，回落到「最近一个不是昨天的信号日」 */
+      var recentNotY = days.slice().reverse().filter(function (d) { return d !== yDay; });
+      var third = map[pDay] ? pDay : (recentNotY[0] || '');
       var fixed = [yDay, third];
       var calOn = day !== 'INSIGHT' && day !== 'ALL' && fixed.indexOf(day) === -1;
       function plain(d, label) {
