@@ -3303,6 +3303,8 @@
       var cur = state.insDate || D.dates[0];
       insCalState.y = Number(cur.slice(0, 4));
       insCalState.m = Number(cur.slice(5, 7)) - 1;
+      window.INSIGHT_CAL_STATE = insCalState;
+      window.INSIGHT_CAL_PAINT = paintInsightCal;
       UI.openSheet('按洞察日期查看', '<div id="insCalBox">' + insightCalHtml(insCalState.y, insCalState.m, cur) + '</div>', 'tall');
     }
 
@@ -3593,16 +3595,18 @@
         var head = box2 ? box2.querySelector('.cal-head span') : null;
         var mTxt = head ? head.textContent.match(/(\d{4})\s*年\s*(\d+)\s*月/) : null;
         if (!mTxt) return;
-        insCalState.y = Number(mTxt[1]);
-        insCalState.m = Number(mTxt[2]) - 1 + Number(move.dataset.insCalMove);
-        paintInsightCal();
+        var st = window.INSIGHT_CAL_STATE;
+        if (!st) return;
+        st.y = Number(mTxt[1]);
+        st.m = Number(mTxt[2]) - 1 + Number(move.dataset.insCalMove);
+        if (window.INSIGHT_CAL_PAINT) window.INSIGHT_CAL_PAINT();
         return;
       }
       var pick = e.target.closest('[data-ins-cal-day]');
       if (pick) {
-        state.insDate = pick.dataset.insCalDay;
+        if (window.TRACK_STATE) window.TRACK_STATE.insDate = pick.dataset.insCalDay;
+        if (window.TRACK_PAINT) window.TRACK_PAINT();
         UI.closeSheet();
-        paint();
       }
     });
     window.__insCalBound = 1;
