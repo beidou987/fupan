@@ -976,6 +976,14 @@ def main(argv):
     if bt:
         payload["breakout"] = bt
 
+    # 逐日洞察（放在同一份 data-track 里，随现有 workflow 的 git add 一起提交）
+    try:
+        import build_insight
+        payload["insight"] = build_insight.build_payload(payload)
+        print("洞察：逐日 Top3 已生成（%d 个信号日）" % len(payload["insight"].get("dates") or []))
+    except Exception as exc:
+        print("洞察生成失败（不影响主数据）：%s" % exc)
+
     # 写前端数据（js + json）
     js = "window.TRACK_DATA = " + json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + ";\n"
     for name in ("data-track.js", "data-track.json"):

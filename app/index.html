@@ -524,6 +524,33 @@
   .tk-thead .c-mcap,.tk-thead .c-total{justify-content:center;align-items:center;font-size:10px;color:var(--dim);font-weight:400}
   .tk-mean .c-mcap,.tk-mean .c-total{background:#172135}
   /* 洞察分析 */
+  .ins-sum{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0 4px}
+  .ins-card{border:1px solid var(--line);border-radius:12px;padding:11px 12px;background:rgba(255,255,255,.02);min-width:0}
+  .ins-card-h{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+  .ins-card-h b{font-size:13px;color:#e8edf7}
+  .ins-card-h em{font-style:normal;font-size:10px;color:var(--dim)}
+  .ins-card p{margin:7px 0 0;font-size:11px;line-height:1.65;color:var(--muted)}
+  .ins-tags{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px}
+  .ins-tag{font-size:10px;padding:2px 7px;border:1px solid var(--line);border-radius:999px;color:var(--dim)}
+  .ins-sec{margin-top:14px}
+  .ins-sec-h{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+  .ins-sec-h b{font-size:13px;color:#e8edf7}
+  .ins-sec-h em{font-style:normal;font-size:10px;color:var(--dim);text-align:right}
+  .ins-pick{display:flex;gap:9px;padding:11px;border:1px solid var(--line);border-radius:12px;margin-top:8px;background:rgba(255,255,255,.015)}
+  .ins-rank{flex:none;width:22px;height:22px;border-radius:50%;background:rgba(124,109,255,.18);color:#c9c3ff;
+    font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center}
+  .ins-main{flex:1;min-width:0}
+  .ins-name{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .ins-name b{font-size:14px;color:#eef2fa}
+  .ins-name em{font-style:normal;font-size:10.5px;color:var(--dim)}
+  .ins-score{margin-left:auto;font-size:12px;font-weight:700;color:#ffc46b}
+  .ins-meta{font-size:10.5px;color:var(--dim);margin-top:3px;line-height:1.5}
+  .ins-why{margin:6px 0 0;padding-left:15px;font-size:11px;line-height:1.6;color:var(--muted)}
+  .ins-why li{margin:1px 0}
+  .ins-days{flex-wrap:nowrap;overflow-x:auto}
+  @media(max-width:600px){.ins-sum{grid-template-columns:1fr}}
+
+  /* 洞察分析 */
   .ins-block{margin-top:16px}
   .ins-block>h4{margin:0 0 8px;font-size:12.5px;font-weight:600;color:var(--text);display:flex;align-items:baseline;gap:6px}
   .ins-block>h4 em{font-style:normal;font-size:10.5px;color:var(--dim);font-weight:400}
@@ -1257,6 +1284,7 @@
 <script src="codes.js"></script>
 <script src="data.js" onerror="document.documentElement.classList.add('is-data-missing')"></script>
 <script src="data-track.js"></script>
+<script src="data-insight.js"></script>
 <script src="data-backtest.js"></script>
 <script>
 (function () {
@@ -3136,6 +3164,7 @@
         return head + '<p class="sheet-copy">还没有横盘突破信号。等大数据页生成当日榜单后，这里会追踪突破 / 新高之后 T+0 到 T+13 的逐日涨跌幅。</p></div></div>';
       }
       var sub = state.sub || 'flat';
+      if (sub === 'insight') return insightView(B);
       var G = B.groups[sub];
       var s = G.stats || {};
       var seen = {};
@@ -3148,6 +3177,7 @@
           return '<button class="tk-day' + (sub === k ? ' is-on' : '') + '" type="button" data-tk-sub="' + k + '">' +
             esc(gk.title) + ' · ' + gk.total + '</button>';
         }).join('') +
+        '<button class="tk-day' + (sub === 'insight' ? ' is-on' : '') + '" type="button" data-tk-sub="insight">洞察分析</button>' +
         '<button class="tk-day is-cal" type="button" data-tk-btq>口径说明</button></div>';
       var t0 = s['0'];
       var t13 = s['13'];
@@ -3166,6 +3196,61 @@
       }
       html += '<p class="field-hint" style="margin-top:10px">总收益 = T+0 至最新可得交易日收盘的累计涨幅（各日涨跌幅连乘，基准为命中前一日收盘），' +
         '价格均为前复权。要看某天的完整榜单，去「大数据 · 个股 · 横盘突破」。</p>';
+      return html + '</div></div>';
+    }
+
+
+    /* ---------------- 洞察分析（逐日 Top3） ---------------- */
+    function insSummaryHtml(kind, o) {
+      var title = kind === 'flat' ? '突破横盘' : '创历史新高';
+      var tags = (o.themes || []).map(function (t) {
+        return '<span class="ins-tag">' + esc(t.name) + ' · ' + t.count + '</span>';
+      }).join('');
+      return '<div class="ins-card"><div class="ins-card-h"><b>' + title + '</b><em>' + o.total + ' 只 / ' +
+        o.rawTotal + ' 次</em></div><p>' + esc(o.summary) + '</p><div class="ins-tags">' + tags + '</div></div>';
+    }
+    function insPickHtml(p, kind) {
+      var m = p.metrics || {};
+      var meta;
+      if (kind === 'flat') {
+        meta = '横盘 ' + (m.days == null ? '—' : m.days + ' 日') + ' · 振幅 ' + (m.amp == null ? '—' : m.amp + '%') +
+          ' · 量比 ' + (m.vol == null ? '—' : m.vol) + ' · 市值 ' + (m.mv == null ? '—' : m.mv + ' 亿');
+      } else {
+        meta = '上市 ' + (m.months == null ? '—' : m.months + ' 个月') + ' · 突破前高 ' +
+          (m.brk == null ? '—' : '+' + m.brk + '%') + ' · 市值 ' + (m.mv == null ? '—' : m.mv + ' 亿');
+      }
+      meta += ' · T+0 ' + fmt(m.pct) + '%';
+      return '<div class="ins-pick"><div class="ins-rank">' + p.rank + '</div><div class="ins-main">' +
+        '<div class="ins-name"><b>' + esc(p.name) + '</b><em>' + p.code + '</em><span class="ins-score">' + p.score + '</span></div>' +
+        '<div class="ins-meta">' + meta + '</div><ul class="ins-why">' +
+        p.reasons.map(function (r) { return '<li>' + esc(r) + '</li>'; }).join('') + '</ul></div></div>';
+    }
+    function insightView(B) {
+      var D = (window.TRACK_DATA && window.TRACK_DATA.insight) || window.INSIGHT_DATA;
+      var head = '<div class="tk-wrap">' + btTab('bt') + '<div class="tk-body">';
+      if (!D || !D.byDate) {
+        return head + '<p class="sheet-copy">洞察数据还没生成。每日收盘后会自动计算，生成后这里显示两类信号的当日 Top3 与理由。</p></div></div>';
+      }
+      var date = state.insDate && D.byDate[state.insDate] ? state.insDate : D.dates[0];
+      var day = D.byDate[date];
+      var html = head;
+      html += '<p class="bt-meta" style="margin:2px 0 6px">逐日从当日已触发信号里，按技术形态、题材热度、政策新闻、市值弹性与追高风险打分，各取前 3。评分只用于研究排序，不是收益预测。</p>';
+      html += '<div class="tk-days ins-days" style="padding-top:0">' + D.dates.map(function (d) {
+        return '<button class="tk-day' + (d === date ? ' is-on' : '') + '" type="button" data-ins-date="' + d + '">' +
+          d.slice(5) + '</button>';
+      }).join('') + '</div>';
+      html += '<div class="ins-sum">' + insSummaryHtml('flat', D.overall.flat) + insSummaryHtml('high', D.overall.high) + '</div>';
+      [['flat', '突破横盘'], ['high', '创历史新高']].forEach(function (pair) {
+        var kind = pair[0], title = pair[1], node = day[kind];
+        html += '<section class="ins-sec"><div class="ins-sec-h"><b>' + title + ' · 当日 Top3</b><em>' +
+          date.slice(5) + ' · ' + node.n + ' 只命中' + (node.mainTheme ? ' · 主线 ' + esc(node.mainTheme) : '') + '</em></div>';
+        html += (node.picks && node.picks.length)
+          ? node.picks.map(function (p) { return insPickHtml(p, kind); }).join('')
+          : '<p class="field-hint">当日该组没有信号。</p>';
+        html += '</section>';
+      });
+      html += '<p class="field-hint" style="margin-top:12px">' + esc(D.note) +
+        ' 板块热度截至 ' + (D.sectorDate || '最新交易日') + '；政策新闻只匹配当日及前两日标题命中板块名的条目。仅供研究，不构成投资建议。</p>';
       return html + '</div></div>';
     }
 
@@ -3371,6 +3456,8 @@
         if (tabBtn) { state.tab = tabBtn.dataset.tkTab; state.btAll = false; store.set({ tkTab: state.tab }); paint(); return; }
         var subBtn = e.target.closest('[data-tk-sub]');
         if (subBtn) { state.sub = subBtn.dataset.tkSub; state.btAll = false; store.set({ tkSub: state.sub }); paint(); return; }
+        var insDay = e.target.closest('[data-ins-date]');
+        if (insDay) { state.insDate = insDay.dataset.insDate; paint(); return; }
         if (e.target.closest('[data-tk-btall]')) { state.btAll = true; paint(); return; }
         if (e.target.closest('[data-tk-btless]')) { state.btAll = false; paint(); return; }
         if (e.target.closest('[data-tk-btq]')) { openBtNote(); return; }
