@@ -3251,6 +3251,61 @@
         '<div class="ins-meta">' + meta + '</div><ul class="ins-why">' +
         p.reasons.map(function (r) { return '<li>' + esc(r) + '</li>'; }).join('') + '</ul></div></div>';
     }
+    var insCalState = { y: 0, m: 0 };
+    function insightDateMap() {
+      var D = (window.TRACK_DATA && window.TRACK_DATA.insight) || window.INSIGHT_DATA;
+      var map = {};
+      if (D && D.byDate) {
+        Object.keys(D.byDate).forEach(function (d) {
+          var node = D.byDate[d];
+          map[d] = (node.flat ? node.flat.n : 0) + (node.high ? node.high.n : 0);
+        });
+      }
+      return map;
+    }
+    function insightCalHtml(y, m, cur) {
+      var D = (window.TRACK_DATA && window.TRACK_DATA.insight) || window.INSIGHT_DATA;
+      var map = insightDateMap();
+      var days = Object.keys(map).sort();
+      var firstDay = days[0] || todayStr();
+      var lastDay = days.length ? days[days.length - 1] : todayStr();
+      var firstM = new Date(Number(firstDay.slice(0, 4)), Number(firstDay.slice(5, 7)) - 1, 1);
+      var lastM = new Date(Number(lastDay.slice(0, 4)), Number(lastDay.slice(5, 7)) - 1, 1);
+      var curM = new Date(y, m, 1);
+      var padN = new Date(y, m, 1).getDay();
+      var totalD = new Date(y, m + 1, 0).getDate();
+      var cells = [];
+      for (var i = 0; i < padN; i++) cells.push('<span class="cal-cell is-blank"></span>');
+      for (var d = 1; d <= totalD; d++) {
+        var ds = y + '-' + p2n(m + 1) + '-' + p2n(d);
+        var n = map[ds] || 0;
+        cells.push('<button type="button" class="cal-cell' + (n ? '' : ' is-empty') + (ds === cur ? ' is-on' : '') + '"' +
+          (n ? ' data-ins-cal-day="' + ds + '"' : ' disabled') + '><b>' + d + '</b>' + (n ? '<i>' + n + '</i>' : '') + '</button>');
+      }
+      return '<div class="cal-head"><button type="button" class="cal-nav" data-ins-cal-move="-1"' +
+        (curM > firstM ? '' : ' disabled') + '>‹</button><span>' + y + ' 年 ' + (m + 1) + ' 月</span>' +
+        '<button type="button" class="cal-nav" data-ins-cal-move="1"' + (curM < lastM ? '' : ' disabled') + '>›</button></div>' +
+        '<div class="cal-week">' + ['日', '一', '二', '三', '四', '五', '六'].map(function (w) { return '<span>' + w + '</span>'; }).join('') + '</div>' +
+        '<div class="cal-grid">' + cells.join('') + '</div>' +
+        '<p class="field-hint" style="margin-top:10px">只有产生过洞察结果的交易日能点，右上角小字是当日命中数（突破横盘 + 创历史新高）。</p>' +
+        '<div class="sheet-actions"><button class="btn ghost" type="button" data-close-sheet>关闭</button></div>';
+    }
+    function paintInsightCal() {
+      var b = document.getElementById('insCalBox');
+      if (!b) return;
+      var D = (window.TRACK_DATA && window.TRACK_DATA.insight) || window.INSIGHT_DATA;
+      var cur = state.insDate || (D && D.dates ? D.dates[0] : '');
+      b.innerHTML = insightCalHtml(insCalState.y, insCalState.m, cur);
+    }
+    function openInsightCalendar() {
+      var D = (window.TRACK_DATA && window.TRACK_DATA.insight) || window.INSIGHT_DATA;
+      if (!D || !D.dates || !D.dates.length) return;
+      var cur = state.insDate || D.dates[0];
+      insCalState.y = Number(cur.slice(0, 4));
+      insCalState.m = Number(cur.slice(5, 7)) - 1;
+      UI.openSheet('按洞察日期查看', '<div id="insCalBox">' + insightCalHtml(insCalState.y, insCalState.m, cur) + '</div>', 'tall');
+    }
+
     function insightView(B) {
       var D = (window.TRACK_DATA && window.TRACK_DATA.insight) || window.INSIGHT_DATA;
       var head = '<div class="tk-wrap">' + btTab('bt') + '<div class="tk-body">';
@@ -3268,10 +3323,15 @@
         '<button class="tk-day is-on" type="button" data-tk-sub="insight">洞察分析</button>' +
         '<button class="tk-day is-cal" type="button" data-tk-btq>口径说明</button></div>';
       html += '<p class="bt-meta" style="margin:2px 0 6px">每天分别给两组当日 Top3，按技术形态、题材热度、政策新闻、市值弹性与追高风险打分。选中的日期会在「突破横盘 153」「创历史新高 30」表内把这 3 只高亮标出。评分只用于研究排序，不是收益预测。</p>';
-      html += '<div class="tk-days ins-days" style="padding-top:0">' + D.dates.map(function (d) {
-        return '<button class="tk-day' + (d === date ? ' is-on' : '') + '" type="button" data-ins-date="' + d + '">' +
-          d.slice(5) + '</button>';
-      }).join('') + '</div>';
+      var firstThree = D.dates.slice(0, 3);
+      var older = firstThree.indexOf(date) === -1;
+      html += '<div class="tk-days ins-days" style="padding-top:0">' +
+        firstThree.map(function (d) {
+          return '<button class="tk-day' + (d === date ? ' is-on' : '') + '" type="button" data-ins-date="' + d + '">' +
+            d.slice(5) + '</button>';
+        }).join('') +
+        '<button class="tk-day is-cal' + (older ? ' is-on' : '') + '" type="button" data-ins-cal>' +
+        (older ? '日历 · ' + date.slice(5) : '日历') + '</button></div>';
       [['flat', '突破横盘'], ['high', '创历史新高']].forEach(function (pair) {
         var kind = pair[0], title = pair[1], node = day[kind];
         html += '<section class="ins-sec"><div class="ins-sec-h"><b>' + title + ' · 当日 Top3</b><em>' +
@@ -3503,6 +3563,11 @@
         }
         var insDay = e.target.closest('[data-ins-date]');
         if (insDay) { state.insDate = insDay.dataset.insDate; paint(); return; }
+        if (e.target.closest('[data-ins-cal]')) { openInsightCalendar(); return; }
+        var insMove = e.target.closest('[data-ins-cal-move]');
+        if (insMove) { insCalState.m += Number(insMove.dataset.insCalMove); paintInsightCal(); return; }
+        var insPick = e.target.closest('[data-ins-cal-day]');
+        if (insPick) { state.insDate = insPick.dataset.insCalDay; UI.closeSheet(); paint(); return; }
         if (e.target.closest('[data-tk-locate]')) { state.btAll = true; state.locate = true; paint(); return; }
         if (e.target.closest('[data-tk-btall]')) { state.btAll = true; paint(); return; }
         if (e.target.closest('[data-tk-btless]')) { state.btAll = false; paint(); return; }
