@@ -3246,10 +3246,12 @@
         meta = p.signalDate.slice(5) + ' 突破 · 第 ' + p.hDays + ' 个交易日 · 较突破日 ' +
           fmt(p.trend) + '% · 现价 ' + fmt(p.close) + ' · 市值 ' + (m.mv == null ? '—' : m.mv + ' 亿');
       }
+      var why = (p.reasons || []).slice();
+      if (why.length >= 2) why = [why[1]];
       return '<div class="ins-pick"><div class="ins-rank">' + p.rank + '</div><div class="ins-main">' +
         '<div class="ins-name"><b>' + esc(p.name) + '</b><em>' + p.code + '</em><span class="ins-score">' + p.score + '</span></div>' +
         '<div class="ins-meta">' + meta + '</div><ul class="ins-why">' +
-        p.reasons.map(function (r) { return '<li>' + esc(r) + '</li>'; }).join('') + '</ul></div></div>';
+        why.map(function (r) { return '<li>' + esc(r) + '</li>'; }).join('') + '</ul></div></div>';
     }
     var insCalState = { y: 0, m: 0 };
     function insightDateMap() {

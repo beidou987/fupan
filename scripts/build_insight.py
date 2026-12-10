@@ -211,13 +211,8 @@ def pick_of(kind, x, day):
         reasons.append("量比偏大，短线筹码拥挤，追高需谨慎")
     else:
         reasons.append("T+0 涨幅温和，追高风险相对较小")
-    # 卡片只展示 3 条：技术 + 题材/新闻 + 市值/风险
-    why = reasons[:2]
-    for r in reasons[2:]:
-        if r not in why:
-            why.append(r)
-        if len(why) >= 3:
-            break
+    # 卡片只展示 1 条：题材/板块。技术形态与市值已在卡片 meta 中展示，不再重复。
+    why = [reasons[1]] if len(reasons) > 1 else reasons[:1]
     metrics = {
         "pct": pct, "brk": x.get("brk"), "mv": mv,
         "days": x.get("days"), "amp": x.get("amp"), "vol": x.get("vol"),
