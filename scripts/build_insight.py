@@ -330,7 +330,6 @@ def build_payload(track=None):
                     theme_cnt[n] = theme_cnt.get(n, 0) + 1
             main_theme = max(theme_cnt.items(), key=lambda kv: kv[1])[0] if theme_cnt else None
             node[kind] = {"n": len(rows), "picks": top, "mainTheme": main_theme}
-        node["post"] = post_node(day, days)
         by_date[day] = node
     payload = {
         "generatedAt": RAW.get("generatedAt") or "",
@@ -353,7 +352,7 @@ def main():
     open(OUT_JS, "w", encoding="utf-8").write("window.INSIGHT_DATA = " + txt + ";\n")
     print("days", payload["window"]["days"], "bytes", len(txt))
     for day in ("2026-12-10", "2026-11-24"):
-        for kind in ("flat", "high", "post"):
+        for kind in ("flat", "high"):
             node = payload["byDate"][day][kind]
             print(day, kind, node["n"], [(p["name"], p["score"]) for p in node["picks"]])
 

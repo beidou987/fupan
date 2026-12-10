@@ -548,6 +548,14 @@
   .ins-why{margin:6px 0 0;padding-left:15px;font-size:11px;line-height:1.6;color:var(--muted)}
   .ins-why li{margin:1px 0}
   .ins-days{flex-wrap:nowrap;overflow-x:auto}
+  .ins-legend{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:10px 0 2px;padding:6px 9px;
+    border:1px solid rgba(255,196,107,.35);border-radius:8px;background:rgba(255,196,107,.07);font-size:10.5px;color:#ffc46b}
+  .ins-loc{border:0;background:transparent;color:#ffc46b;font-size:10.5px;cursor:pointer;padding:0}
+  .tk-tr.is-ins-pick{background:linear-gradient(90deg,rgba(255,196,107,.16),rgba(255,196,107,.03) 60%,transparent);
+    box-shadow:inset 3px 0 0 #ffc46b}
+  .tk-tr.is-ins-pick .c-stock b{color:#ffd79a}
+  .ins-mark{display:inline-block;margin-left:4px;padding:0 4px;border-radius:4px;background:rgba(255,196,107,.2);
+    color:#ffc46b;font-size:9px;font-style:normal;line-height:14px}
   @media(max-width:600px){.ins-sum{grid-template-columns:1fr}}
 
   /* 洞察分析 */
@@ -3104,6 +3112,12 @@
       var G = B.groups[sub];
       var rows = G.rows || [];
       var show = (locked && rows.length > 3) ? rows.slice(0, 3) : (all ? rows : rows.slice(0, BT_ROWS));
+      var D = (window.TRACK_DATA && window.TRACK_DATA.insight) || window.INSIGHT_DATA;
+      var idate = state.insDate && D && D.byDate && D.byDate[state.insDate] ? state.insDate : (D && D.dates ? D.dates[0] : null);
+      var rankMap = {};
+      if (D && idate && D.byDate[idate] && D.byDate[idate][sub] && D.byDate[idate][sub].picks) {
+        D.byDate[idate][sub].picks.forEach(function (p) { rankMap[p.code] = p.rank; });
+      }
       var th = '<div class="tk-tr tk-thead"><span class="c-stock">股票</span><span class="c-day0">T+0 日期</span>' +
         '<span class="c-total">总收益</span>' +
         BT_H.map(function (n) { return '<span class="c-ret">T+' + n + '</span>'; }).join('') + '</div>';
@@ -3117,7 +3131,9 @@
           ? '<span class="c-total is-na">·</span>'
           : '<span class="c-total ' + clsOf(r.total) + '">' + fmt(r.total) +
             '<em style="font-size:9px;color:var(--dim);margin-left:2px">T+' + (r.lastN == null ? '' : r.lastN) + '</em></span>';
-        return '<div class="tk-tr"><span class="c-stock"><i>' + (i + 1) + '</i><b>' + esc(r.n) + '</b><em>' + r.c + '</em></span>' +
+        var irank = rankMap[r.c];
+        return '<div class="tk-tr' + (irank ? ' is-ins-pick' : '') + '"><span class="c-stock"><i>' + (i + 1) + '</i><b>' + esc(r.n) + '</b>' +
+          '<em>' + r.c + (irank ? '<span class="ins-mark">洞察' + irank + '</span>' : '') + '</em></span>' +
           '<span class="c-day0"><b>' + String(r.d).slice(5) + '</b><em>' + (r.bd ? '横盘 ' + r.bd + ' 日' : '历史新高') + '</em></span>' +
           tot + cells + '</div>';
       }).join('');
@@ -3188,6 +3204,12 @@
       html += '<div class="tk-meta" style="margin:6px 0 0"><span>T+0 均值 ' +
         (t0 ? fmt(t0.avg) + '% · 胜率 ' + t0.win + '%' : '—') + '</span>' +
         '<em>T+13 均值 ' + (t13 ? fmt(t13.avg) + '% · n' + t13.n : '还没到期') + '</em></div>';
+      var ID = (window.TRACK_DATA && window.TRACK_DATA.insight) || window.INSIGHT_DATA;
+      var iday = state.insDate && ID && ID.byDate && ID.byDate[state.insDate] ? state.insDate : (ID && ID.dates ? ID.dates[0] : null);
+      if (ID && iday && ID.byDate[iday] && ID.byDate[iday][sub] && (ID.byDate[iday][sub].picks || []).length) {
+        html += '<div class="ins-legend"><span>洞察高亮 · ' + iday.slice(5) + ' Top3（列表内金色标记）</span>' +
+          '<button class="ins-loc" type="button" data-tk-locate>定位高亮 ›</button></div>';
+      }
       html += btTableHtml(B, sub, state.btAll, LOCK);
       if (!LOCK && (G.rows || []).length > BT_ROWS) {
         html += state.btAll
@@ -3245,12 +3267,11 @@
         }).join('') +
         '<button class="tk-day is-on" type="button" data-tk-sub="insight">洞察分析</button>' +
         '<button class="tk-day is-cal" type="button" data-tk-btq>口径说明</button></div>';
-      html += '<p class="bt-meta" style="margin:2px 0 6px">逐日从当日已触发信号里，按技术形态、题材热度、政策新闻、市值弹性与追高风险打分，各取前 3。评分只用于研究排序，不是收益预测。</p>';
+      html += '<p class="bt-meta" style="margin:2px 0 6px">每天分别给两组当日 Top3，按技术形态、题材热度、政策新闻、市值弹性与追高风险打分。选中的日期会在「突破横盘 153」「创历史新高 30」表内把这 3 只高亮标出。评分只用于研究排序，不是收益预测。</p>';
       html += '<div class="tk-days ins-days" style="padding-top:0">' + D.dates.map(function (d) {
         return '<button class="tk-day' + (d === date ? ' is-on' : '') + '" type="button" data-ins-date="' + d + '">' +
           d.slice(5) + '</button>';
       }).join('') + '</div>';
-      html += '<div class="ins-sum">' + insSummaryHtml('flat', D.overall.flat) + insSummaryHtml('high', D.overall.high) + '</div>';
       [['flat', '突破横盘'], ['high', '创历史新高']].forEach(function (pair) {
         var kind = pair[0], title = pair[1], node = day[kind];
         html += '<section class="ins-sec"><div class="ins-sec-h"><b>' + title + ' · 当日 Top3</b><em>' +
@@ -3260,13 +3281,6 @@
           : '<p class="field-hint">当日该组没有信号。</p>';
         html += '</section>';
       });
-      var post = day.post;
-      if (post && post.picks && post.picks.length) {
-        html += '<section class="ins-sec"><div class="ins-sec-h"><b>突破后跟踪 · 当日 Top3</b><em>' +
-          date.slice(5) + ' · ' + post.n + ' 只仍在趋势' + (post.mainTheme ? ' · 主线 ' + esc(post.mainTheme) : '') +
-          '</em></div><p class="field-hint">只收录 1–3 个交易日内突破、现价仍在箱体上沿/前高之上且较突破日回撤 ≤5% 的票，已排除当日新信号。</p>' +
-          post.picks.map(function (p) { return insPickHtml(p, 'post'); }).join('') + '</section>';
-      }
       html += '<p class="field-hint" style="margin-top:12px">' + esc(D.note) +
         ' 板块热度截至 ' + (D.sectorDate || '最新交易日') + '；政策新闻只匹配当日及前两日标题命中板块名的条目。仅供研究，不构成投资建议。</p>';
       return html + '</div></div>';
@@ -3464,6 +3478,11 @@
     }
     function paint() {
       box.innerHTML = render();
+      if (state.locate) {
+        state.locate = false;
+        var hit = box.querySelector('.tk-tr.is-ins-pick');
+        if (hit) hit.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
       window.TRACK_PAINT = paint;
       window.TRACK_STATE = state;
       window.TRACK_CAL_PAINT = function (y, m) { tkcState.y = y; tkcState.m = m; paintTrackCal(); };
@@ -3476,6 +3495,7 @@
         if (subBtn) { state.sub = subBtn.dataset.tkSub; state.btAll = false; store.set({ tkSub: state.sub }); paint(); return; }
         var insDay = e.target.closest('[data-ins-date]');
         if (insDay) { state.insDate = insDay.dataset.insDate; paint(); return; }
+        if (e.target.closest('[data-tk-locate]')) { state.locate = true; paint(); return; }
         if (e.target.closest('[data-tk-btall]')) { state.btAll = true; paint(); return; }
         if (e.target.closest('[data-tk-btless]')) { state.btAll = false; paint(); return; }
         if (e.target.closest('[data-tk-btq]')) { openBtNote(); return; }
