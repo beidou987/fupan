@@ -3110,14 +3110,11 @@
       }).join('') + '</div>';
     }
     function btSubTabs(B, cur) {
-      var G = (B && B.groups) || {};
-      var F = G.flat || { title: '突破横盘', total: 0 };
-      var H = G.high || { title: '创历史新高', total: 0 };
+      var labels = { flat: '横盘突破', high: '创历史新高' };
       return '<div class="tk-days" style="padding-top:0">' +
         ['flat', 'high'].map(function (k) {
-          var gk = k === 'flat' ? F : H;
           return '<button class="tk-day' + (cur === k ? ' is-on' : '') + '" type="button" data-tk-sub="' + k + '">' +
-            esc(gk.title) + ' · ' + gk.total + '</button>';
+            labels[k] + '</button>';
         }).join('') +
         '<button class="tk-day' + (cur === 'insight' ? ' is-on' : '') + '" type="button" data-tk-sub="insight">洞察分析</button>' +
         '<button class="tk-day' + (cur === 'backtest' ? ' is-on' : '') + '" type="button" data-tk-sub="backtest">回测报告</button>' +
@@ -3351,7 +3348,7 @@
       var day = D.byDate[date];
       var html = head;
       html += btSubTabs(B, 'insight');
-      html += '<p class="bt-meta" style="margin:2px 0 6px">每天分别给两组当日 Top3，按技术形态、题材热度、政策新闻、市值弹性与追高风险打分。选中的日期会在「突破横盘 153」「创历史新高 30」表内把这 3 只高亮标出。评分只用于研究排序，不是收益预测。</p>';
+      html += '<p class="bt-meta" style="margin:2px 0 6px">每天分别给两组当日 Top3，按技术形态、题材热度、政策新闻、市值弹性与追高风险打分。选中的日期会在「横盘突破」「创历史新高」表内把这 3 只高亮标出。评分只用于研究排序，不是收益预测。</p>';
       var firstThree = D.dates.slice(0, 3);
       var older = firstThree.indexOf(date) === -1;
       html += '<div class="tk-days ins-days" style="padding-top:0">' +
