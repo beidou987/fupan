@@ -2900,7 +2900,7 @@
       return map;
     }
 
-    /* 和消息面一致：中间两格固定成「昨天 / 前一日」两个自然日，没有信号就写「无」；
+    /* 和消息面一致：中间两格固定成「昨天 / 前天」两个自然日，没有信号就写「无」；
        更早的日子走日历弹层，不再一字排开堆一排日期 */
     function chipsHtml(day) {
       var map = dayCountMap();
@@ -2909,7 +2909,7 @@
       var today = todayStr();
       var yDay = shiftDay(today, -1);
       var pDay = shiftDay(today, -2);
-      /* 第三格不能和「昨天」重复：前一日没有数据时，回落到「最近一个不是昨天的信号日」 */
+      /* 第三格不能和「昨天」重复：前天没有数据时，回落到「最近一个不是昨天的信号日」 */
       var recentNotY = days.slice().reverse().filter(function (d) { return d !== yDay; });
       var third = map[pDay] ? pDay : (recentNotY[0] || '');
       var fixed = [yDay, third];
@@ -2926,7 +2926,7 @@
         '<button class="tk-day tk-ins-btn' + (day === 'INSIGHT' ? ' is-on' : '') +
         '" type="button" data-tk-day="INSIGHT">洞察分析</button>' +
         plain('ALL', '全部') + counted(yDay, '昨天');
-      if (third) html += third === pDay ? counted(pDay, '前一日') : counted(third, '最近 ' + third.slice(5));
+      if (third) html += third === pDay ? counted(pDay, '前天') : counted(third, '最近 ' + third.slice(5));
       html += '<button class="tk-day is-cal' + (calOn ? ' is-on' : '') + '" type="button" data-tk-cal>' +
         (calOn ? '日历 · ' + day.slice(5) : '日历') + '</button>';
       return html + '</div>';
@@ -3070,8 +3070,8 @@
       var rows = G.rows || [];
       var show = (locked && rows.length > 3) ? rows.slice(0, 3) : (all ? rows : rows.slice(0, BT_ROWS));
       var th = '<div class="tk-tr tk-thead"><span class="c-stock">股票</span><span class="c-day0">T+0 日期</span>' +
-        BT_H.map(function (n) { return '<span class="c-ret">T+' + n + '</span>'; }).join('') +
-        '<span class="c-total">总收益</span></div>';
+        '<span class="c-total">总收益</span>' +
+        BT_H.map(function (n) { return '<span class="c-ret">T+' + n + '</span>'; }).join('') + '</div>';
       var body = show.map(function (r, i) {
         var cells = BT_H.map(function (n) {
           var v = r.seq ? r.seq[n] : null;
@@ -3084,7 +3084,7 @@
             '<em style="font-size:9px;color:var(--dim);margin-left:2px">T+' + (r.lastN == null ? '' : r.lastN) + '</em></span>';
         return '<div class="tk-tr"><span class="c-stock"><i>' + (i + 1) + '</i><b>' + esc(r.n) + '</b><em>' + r.c + '</em></span>' +
           '<span class="c-day0"><b>' + String(r.d).slice(5) + '</b><em>' + (r.bd ? '横盘 ' + r.bd + ' 日' : '历史新高') + '</em></span>' +
-          cells + tot + '</div>';
+          tot + cells + '</div>';
       }).join('');
       function meanOf(n) {
         var vals = rows.map(function (r) { return r.seq ? r.seq[n] : null; })
@@ -3103,7 +3103,7 @@
           fmt(tots.reduce(function (x, y) { return x + y; }, 0) / tots.length) + '</span>'
         : '<span class="c-total is-na">·</span>';
       var mean = '<div class="tk-tr tk-mean"><span class="c-stock"><b>均值</b></span>' +
-        '<span class="c-day0"><em>' + rows.length + ' 只</em></span>' + meanCells + totAvg + '</div>';
+        '<span class="c-day0"><em>' + rows.length + ' 只</em></span>' + totAvg + meanCells + '</div>';
       var html = '<section class="tk-sec"><div class="tk-scroll"><div class="tk-tbl">' + th + body + mean + '</div></div></section>';
       if (locked) {
         html += '<div class="lock-wrap" style="margin-top:12px"><span><b>试用已结束</b> · 只显示最近 3 只</span>' +
