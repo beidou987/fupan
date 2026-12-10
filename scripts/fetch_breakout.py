@@ -36,9 +36,10 @@ BREAK_MIN = 0.01        # 突破幅度至少 1%
 VOL_RATIO = 1.5         # 放量倍数
 MIN_MV = 15.0           # 流通市值下限（亿元）
 MAX_MV = 1500.0         # 流通市值上限（亿元）
-TOP_N = 60
+TOP_N = 30
 WORKERS = 10
-DAILY_BARS = 130
+DAILY_BARS = 260        # 要能回溯 180 日箱体 + 最近 25 个交易日
+BACK_DAYS = 25          # 回溯计算的交易日数（覆盖约一个半月的日期条）
 
 
 def sym(code):
@@ -125,16 +126,22 @@ def bars_of(rows):
     return out
 
 
-def scan_one(code, name, snap):
-    """返回 (横盘突破行, 历史新高行)，不满足则对应为 None。"""
-    bars = bars_of(kline(code, "day", DAILY_BARS))
-    if len(bars) < 62:
+def calc_at(code, name, snap, bars, months, i):
+    """以 bars[i] 为当日算两榜；返回 (横盘突破行, 历史新高行)。
+
+    回溯历史日时：涨跌幅用当日与前一日收盘算（不用现在的快照），
+    流通市值没有历史值、沿用当前快照并在页面标注。
+    """
+    if i < 62:
         return None, None
-    today = bars[-1]
+    today = bars[i]
     if today["v"] <= 0:                     # 停牌 / 停市
         return None, None
-    hist = bars[:-1]
+    hist = bars[:i]
     close = today["c"]
+    prev_c = bars[i - 1]["c"] if i > 0 else close
+    pct = round((close / prev_c - 1) * 100, 2) if prev_c else 0
+    mv = round((snap or {}).get("floatMv") or 0, 1)
 
     # ---- 横盘突破
     flat = None
@@ -160,15 +167,13 @@ def scan_one(code, name, snap):
             "hi": round(hi, 2), "lo": round(lo, 2),
             "brk": round((close / hi - 1) * 100, 2),
             "vol": round(vol_ratio, 2),
-            "mv": round(snap.get("floatMv") or 0, 1),
-            "pct": round(snap.get("pct") or 0, 2),
+            "mv": mv, "pct": pct,
             "from": win[0]["d"], "to": win[-1]["d"],
         }
         break
 
     # ---- 创历史新高：超过上市以来（不含本月）的前复权月线最高价
     high_row = None
-    months = bars_of(kline(code, "month", 600))
     if len(months) >= 13:
         this_month = today["d"][:7]
         past = [b for b in months if b["d"][:7] < this_month]
@@ -181,8 +186,7 @@ def scan_one(code, name, snap):
                     "brk": round((close / hist_high - 1) * 100, 2),
                     "months": len(months),
                     "since": past[-1]["d"][:7],
-                    "mv": round(snap.get("floatMv") or 0, 1),
-                    "pct": round(snap.get("pct") or 0, 2),
+                    "mv": mv, "pct": pct,
                 }
     return flat, high_row
 
@@ -210,49 +214,69 @@ def main():
         keep.append(c)
     print("过滤 ST/退市/小市值后 %d 只，开始拉日线与月线…" % len(keep))
 
-    flats, highs, done, fail = [], [], 0, 0
     t0 = dt.datetime.now()
+    series, idxmap, names = {}, {}, {}
 
-    def work(code):
+    def load(code):
         try:
-            return scan_one(code, (snap.get(code) or {}).get("n") or pool.get(code) or "", snap.get(code) or {})
+            return code, bars_of(kline(code, "day", DAILY_BARS)), bars_of(kline(code, "month", 600))
         except Exception:                                        # noqa: BLE001
-            return None, None
+            return code, [], []
 
     with cf.ThreadPoolExecutor(max_workers=WORKERS) as ex:
-        for i, (f, h) in enumerate(ex.map(work, keep), 1):
-            done = i
-            if f or h:
-                if f:
-                    flats.append(f)
-                if h:
-                    highs.append(h)
+        for i, (code, bars, months) in enumerate(ex.map(load, keep), 1):
+            if len(bars) >= 62:
+                series[code] = (bars, months)
+                idxmap[code] = {b["d"]: k for k, b in enumerate(bars)}
+                names[code] = (snap.get(code) or {}).get("n") or pool.get(code) or ""
             if i % 500 == 0:
-                print("  进度 %d/%d，命中 %d/%d，用时 %.0fs"
-                      % (i, len(keep), len(flats), len(highs),
-                         (dt.datetime.now() - t0).total_seconds()))
+                print("  拉取 %d/%d，有效 %d，用时 %.0fs"
+                      % (i, len(keep), len(series), (dt.datetime.now() - t0).total_seconds()))
 
-    flats.sort(key=lambda r: (-r["days"], -r["brk"], -r["vol"]))
-    highs.sort(key=lambda r: (-r["brk"], -r["mv"]))
+    ref = max(series.values(), key=lambda x: len(x[0]))[0] if series else []
+    targets = [b["d"] for b in ref[-BACK_DAYS:]]
+    days = {}
+    for day in targets:
+        flats, highs = [], []
+        for code, (bars, months) in series.items():
+            k = idxmap[code].get(day)
+            if k is None:
+                continue
+            f, h = calc_at(code, names.get(code) or "", snap.get(code) or {}, bars, months, k)
+            if f:
+                flats.append(f)
+            if h:
+                highs.append(h)
+        flats.sort(key=lambda r: (-r["days"], -r["brk"], -r["vol"]))
+        highs.sort(key=lambda r: (-r["brk"], -r["mv"]))
+        days[day] = {"date": day,
+                     "flat": {"total": len(flats), "rows": flats[:TOP_N]},
+                     "high": {"total": len(highs), "rows": highs[:TOP_N]}}
+        print("  %s：横盘 %d 只 / 新高 %d 只" % (day, len(flats), len(highs)))
+
     now = dt.datetime.now(CST)
+    last = targets[-1] if targets else now.strftime("%Y-%m-%d")
     out = {
         "generatedAt": now.strftime("%Y-%m-%dT%H:%M:%S+08:00"),
-        "date": (snap and max((v.get("close") or 0) for v in snap.values()) is not None)
-                and now.strftime("%Y-%m-%d") or now.strftime("%Y-%m-%d"),
-        "pool": {"total": len(pool), "scanned": len(keep), "snapshot": len(snap)},
+        "date": last,
+        "backDays": len(targets),
+        "pool": {"total": len(pool), "scanned": len(keep), "snapshot": len(snap), "loaded": len(series)},
         "params": {"windows": list(FLAT_WINDOWS), "ampMax": AMP_MAX * 100,
                    "driftMax": DRIFT_MAX * 100, "breakMin": BREAK_MIN * 100,
                    "volRatio": VOL_RATIO, "minMv": MIN_MV, "maxMv": MAX_MV},
-        "flat": {"total": len(flats), "rows": flats[:TOP_N]},
-        "high": {"total": len(highs), "rows": highs[:TOP_N]},
+        "days": days,
+        "flat": (days.get(last) or {}).get("flat") or {"total": 0, "rows": []},
+        "high": (days.get(last) or {}).get("high") or {"total": 0, "rows": []},
     }
     os.makedirs(RAW, exist_ok=True)
     path = os.path.join(RAW, "breakout.json")
     with open(path, "w", encoding="utf-8") as fh:
         json.dump(out, fh, ensure_ascii=False, separators=(",", ":"))
-    print("横盘突破 %d 只 / 创历史新高 %d 只，用时 %.0fs → %s（%.1fKB）"
-          % (len(flats), len(highs), (dt.datetime.now() - t0).total_seconds(), path,
-             os.path.getsize(path) / 1024))
+    print("回溯 %d 个交易日，最新 %s 命中 %d/%d，用时 %.0fs → %s（%.1fKB）"
+          % (len(targets), last, out["flat"]["total"], out["high"]["total"],
+             (dt.datetime.now() - t0).total_seconds(), path, os.path.getsize(path) / 1024))
+    flats = out["flat"]["rows"]
+    highs = out["high"]["rows"]
     for r in flats[:5]:
         print("  横盘 %s %s %d日 振幅%.1f%% 突破%.2f%% 量比%.2f"
               % (r["c"], r["n"], r["days"], r["amp"], r["brk"], r["vol"]))

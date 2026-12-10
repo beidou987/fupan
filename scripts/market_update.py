@@ -1364,7 +1364,18 @@ def build(dates, raw):
         bo_arch = json.load(open(bo_path, encoding="utf-8"))
     except Exception:  # noqa: BLE001
         bo_arch = {}
-    if bigdata["breakout"]["date"]:
+    # 回溯日（days）一并归档：切换大数据日期时按当日看横盘突破
+    for day, block in (bo.get("days") or {}).items():
+        if not day or not (block.get("flat") or block.get("high")):
+            continue
+        bo_arch[day] = {
+            "date": day,
+            "params": bo.get("params") or {},
+            "pool": bo.get("pool") or {},
+            "flat": block.get("flat") or {"total": 0, "rows": []},
+            "high": block.get("high") or {"total": 0, "rows": []},
+        }
+    if bigdata["breakout"]["date"] and (bigdata["breakout"]["flat"].get("rows") or bigdata["breakout"]["high"].get("rows")):
         bo_arch[bigdata["breakout"]["date"]] = bigdata["breakout"]
     bo_arch = {k: bo_arch[k] for k in sorted(bo_arch)[-30:]}
     try:
@@ -1372,6 +1383,8 @@ def build(dates, raw):
     except Exception as exc:  # noqa: BLE001
         print("    横盘突破归档写入失败：%s" % exc)
     bigdata["breakoutByDate"] = bo_arch
+    # 大数据日期条：最近 15 个交易日（覆盖约三周，能回看更早的横盘突破）
+    bigdata["histDates"] = list(hist_dates)[-15:] if hist_dates else list(dates)
 
     now = datetime.now(CST)
     return {

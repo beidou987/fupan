@@ -1965,7 +1965,7 @@
   }
 
   store.set({
-    mfIndex: 2,
+    mfIndex: 999,
     mfMetric: 'net',
     ladderFilter: '全部梯队',
     ladderCol: (window.REAL_DATA.ladder.dates || window.REAL_DATA.dates).slice(-1)[0],
@@ -1974,7 +1974,10 @@
   });
 
   /* ---------------- 大数据 ---------------- */
-  const MF_DATES = window.REAL_DATA.dates;
+  const MF_DATES = (function () {
+    const hist = (window.REAL_DATA.bigdata || {}).histDates;
+    return (hist && hist.length ? hist : window.REAL_DATA.dates);
+  })();
   const MF = window.REAL_DATA.billboard;
   const LD = window.REAL_DATA.ladder.dates;
   const L0 = LD[0], L1 = LD[1], L2 = LD[2];
@@ -2311,7 +2314,7 @@
   }
 
   function renderMf() {
-    const idx = store.get('mfIndex');
+    const idx = Math.min(store.get('mfIndex'), MF_DATES.length - 1);
     const date = MF_DATES[idx];
     const dateEl = document.getElementById('mfDate');
     if (dateEl) dateEl.textContent = date;
@@ -2585,7 +2588,8 @@
 
     const shift = event.target.closest('[data-mf-shift]');
     if (shift) {
-      const next = store.get('mfIndex') + Number(shift.dataset.mfShift);
+      const cur = Math.min(store.get('mfIndex'), MF_DATES.length - 1);
+      const next = cur + Number(shift.dataset.mfShift);
       if (next < 0 || next >= MF_DATES.length) { UI.toast('已到数据边界（' + MF_DATES[0].slice(5) + ' 至 ' + MF_DATES[2].slice(5) + '）'); return; }
       store.set({ mfIndex: next });
       renderMf();
