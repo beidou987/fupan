@@ -2167,6 +2167,110 @@
 
   function accessLocked() { return !!(window.FUPAN_ACCESS && window.FUPAN_ACCESS.locked); }
 
+  /* ---------------- 横盘突破 / 创历史新高 ----------------
+     数据来自 scripts/fetch_breakout.py 的全市场扫描（前复权日线+月线），
+     当日快照写进 bigdata.breakout，历史日读 bigdata.breakoutByDate。 */
+  function bkoOf(date) {
+    const byDate = BD.breakoutByDate || {};
+    return byDate[date] || BD.breakout || null;
+  }
+
+  function bdBreakoutRow(r, i, tab) {
+    const cls = i === 0 ? ' top1' : (i === 1 ? ' top2' : (i === 2 ? ' top3' : ''));
+    const sub = tab === 'flat'
+      ? [r.c, '横盘 ' + r.days + ' 日', '振幅 ' + r.amp + '%'].join(' · ')
+      : [r.c, '上市 ' + Math.max(1, Math.round((r.months || 0) / 12)) + ' 年', '前高 ' + r.hi].join(' · ');
+    const val = (tab === 'flat' ? '破箱 +' : '新高 +') + Number(r.brk).toFixed(2) + '%';
+    const w = Math.min(100, Math.max(6, Math.round(Math.abs(r.brk) / 15 * 100)));
+    return '<li class="bd-row">' +
+      '<span class="bd-rank' + cls + '">' + (i + 1) + '</span>' +
+      '<span class="bd-name" title="' + esc(sub) + '">' + esc(r.n) + '</span>' +
+      '<span class="bd-track"><span class="bd-bar" style="--w:' + w + '%"></span></span>' +
+      '<span class="bd-val">' + esc(val) + '</span></li>';
+  }
+
+  function bdBreakoutCard(date, locked) {
+    let B = bkoOf(date);
+    let liveDate = '';
+    /* 收盘数据还没落到该日（例如盘中已扫过一次），用最新一次扫描顶上并标明它的日期 */
+    const lastDay = (BD.dates || [])[BD.dates.length - 1];
+    if (!B && BD.breakout && BD.breakout.date && date === lastDay && BD.breakout.date !== date) {
+      B = BD.breakout;
+      liveDate = B.date;
+    }
+    const tab = store.get('bkoTab') || 'flat';
+    const head = '<div class="bd-head"><h3>横盘突破</h3>' +
+      '<button class="bd-q" type="button" data-bd-q="bko:flat" aria-label="横盘突破口径说明">?</button></div>';
+    const tabsBlock = '<div class="bd-mftabs" role="tablist">' +
+      [['flat', '突破横盘'], ['high', '创历史新高']].map(function (t) {
+        return '<button class="bd-mftab" type="button" role="tab" data-bko-tab="' + t[0] + '" aria-selected="' +
+          String(t[0] === tab) + '">' + t[1] + '</button>';
+      }).join('') + '</div>';
+    if (!B || !B.date) {
+      return '<section class="bd-card">' + head + tabsBlock +
+        '<div class="bd-empty"><b>该日暂无数据</b>横盘突破要扫全市场日线，只有当日收盘后跑成功才有结果；这一天当时没跑，切到有数据的日期再看。</div></section>';
+    }
+    const pack = B[tab] || {};
+    const rows = pack.rows || [];
+    const total = pack.total || rows.length;
+    const top = rows.slice(0, locked ? Math.min(3, rows.length) : Math.min(10, rows.length));
+    const cap = B.date + ' · ' + (tab === 'flat' ? '横盘≥3 个月且放量破箱' : '前复权历史新高') +
+      ' · 共 ' + total + ' 只' + (liveDate ? '（盘中快照）' : '') + (locked ? '（免费版）' : '');
+    if (!top.length) {
+      return '<section class="bd-card">' + head + tabsBlock + '<span class="bd-cap">' + esc(cap) + '</span>' +
+        '<div class="bd-empty"><b>当日无命中</b>按当前阈值（箱体振幅≤35%、首尾差≤15%、突破≥1%、量比≥1.5）没有股票同时满足，换一天或等次日再看。</div></section>';
+    }
+    return '<section class="bd-card">' + head + tabsBlock +
+      '<span class="bd-cap">' + esc(cap) + '</span>' +
+      '<ol class="bd-list' + (locked ? ' is-locked' : '') + '">' +
+      top.map(function (r, i) { return bdBreakoutRow(r, i, tab); }).join('') + '</ol>' +
+      (locked
+        ? '<button class="bd-more" type="button" data-lock-unlock>解锁查看全部 ' + total + ' 只</button>'
+        : '<button class="bd-more" type="button" data-bko-all="' + esc(tab) + '">查看全部 ' + total + ' 只 · 明细</button>') +
+      '</section>';
+  }
+
+  function bkoSheetHtml(B, tab) {
+    const P = B.params || {};
+    const pack = B[tab] || {};
+    const rows = pack.rows || [];
+    const tabsBlock = '<div class="bd-mftabs" role="tablist">' +
+      [['flat', '突破横盘'], ['high', '创历史新高']].map(function (t) {
+        return '<button class="ss-sort" type="button" role="tab" data-bko-sheet-tab="' + t[0] + '" aria-selected="' +
+          String(t[0] === tab) + '">' + t[1] + '</button>';
+      }).join('') + '</div>';
+    const note = tab === 'flat'
+      ? '箱体取最近 60/90/120/180 个交易日里满足「振幅≤' + P.ampMax + '% 且首尾收盘差≤' + P.driftMax +
+        '%」的最长窗口；突破要求当日收盘高于箱体上沿 ≥' + P.breakMin + '%，且成交量 ≥ 箱体均量 ' + P.volRatio + ' 倍。'
+      : '当日收盘高于上市以来（不含本月）前复权月线最高价，上市满 12 个月才参与；前复权口径，跨除权可直接比较。';
+    const body = rows.map(function (r, i) {
+      const left = tab === 'flat'
+        ? esc(r.c + ' · 横盘 ' + r.days + ' 日 · 箱体 ' + r.lo + '~' + r.hi + '（' + r.from.slice(5) + ' 至 ' + r.to.slice(5) + '）')
+        : esc(r.c + ' · 上市 ' + Math.max(1, Math.round((r.months || 0) / 12)) + ' 年 · 前复权前高 ' + r.hi);
+      const right = tab === 'flat'
+        ? '量比 ' + r.vol + ' · 振幅 ' + r.amp + '% · 市值 ' + r.mv + ' 亿'
+        : '市值 ' + r.mv + ' 亿 · 今日 ' + (r.pct >= 0 ? '+' : '') + r.pct + '%';
+      return '<li class="ss-row"><span class="ss-idx">' + (i + 1) + '</span>' +
+        '<span class="ss-main"><b>' + esc(r.n) + '</b><i>' + left + '</i></span>' +
+        '<span class="ss-num"><b>+' + Number(r.brk).toFixed(2) + '%</b><i>' + esc(right) + '</i></span></li>';
+    }).join('');
+    return tabsBlock +
+      '<p class="sheet-copy" style="margin:2px 0 10px">' + esc(note) + '</p>' +
+      '<p class="sheet-copy" style="margin:0 0 8px">当日命中 <b>' + (pack.total || rows.length) + '</b> 只 · 扫描 ' +
+      ((B.pool || {}).scanned || '—') + ' 只（已剔除 ST/退市/北交所/市值 15 亿以下或 1500 亿以上）</p>' +
+      '<ul class="ss-list">' + (body || '<li class="ss-row"><span class="ss-main">当日无命中</span></li>') + '</ul>' +
+      '<p class="sheet-copy" style="margin-top:10px;color:var(--dim);font-size:11.5px">' +
+      '只是把形态筛出来，不代表后续一定上涨；突破后回落到箱体内即失效，注意别追在放量长上影上。' +
+      '</p>' +
+      '<div class="sheet-actions"><button class="btn ghost" type="button" data-close-sheet>关闭</button></div>';
+  }
+
+  function openBreakoutSheet(tab, date) {
+    const B = bkoOf(date) || {};
+    const label = tab === 'flat' ? '突破横盘' : '创历史新高';
+    UI.openSheet((B.date ? B.date + ' · ' : '') + label, bkoSheetHtml(B, tab), 'tall');
+  }
+
   /* 试用结束后的加锁卡：说明 + 解锁入口 */
   function lockCardHtml(title, note) {
     return '<section class="bd-card lock-card"><h3>' + esc(title || '试用已结束') + '</h3>' +
@@ -2196,6 +2300,7 @@
     flow.innerHTML = avail.map(function (m) {
       return bdMetricCard(m, dim, (pack[m.key] || []).slice(0, LOCKED ? 3 : 10), LOCKED);
     }).join('') + (dim === 'stock' ? bdSealCard(date, LOCKED) : bdSealHintCard(date)) +
+      (dim === 'stock' ? bdBreakoutCard(date, LOCKED) : '') +
       (dim === 'stock' ? (LOCKED
         ? lockCardHtml('龙虎榜 · 明细已加锁', '龙虎榜每日 40 到 90 只上榜个股与买卖额，试用结束后收起；解锁后可切净买入/买入额/卖出额三种口径。')
         : mfCard(date)) : '') +
@@ -2423,11 +2528,26 @@
 
   /* ---------------- 事件 ---------------- */
   document.addEventListener('click', function (event) {
+    const bkoTabBtn = event.target.closest('[data-bko-tab]');
+    if (bkoTabBtn) { store.set({ bkoTab: bkoTabBtn.dataset.bkoTab }); renderMf(); return; }
+    const bkoAll = event.target.closest('[data-bko-all]');
+    if (bkoAll) { openBreakoutSheet(bkoAll.dataset.bkoAll, MF_DATES[store.get('mfIndex')]); return; }
+    const bkoSheetTab = event.target.closest('[data-bko-sheet-tab]');
+    if (bkoSheetTab) { openBreakoutSheet(bkoSheetTab.dataset.bkoSheetTab, MF_DATES[store.get('mfIndex')]); return; }
+
     const bdQ = event.target.closest('[data-bd-q]');
     if (bdQ) {
       const key = bdQ.dataset.bdQ || '';
       const dim = key.split(':')[0];
       const mkey = key.split(':')[1];
+      if (dim === 'bko') {
+        UI.openSheet('横盘突破 · 口径说明',
+          '<p class="sheet-copy">两栏口径：<b>突破横盘</b>——在最近 60/90/120/180 个交易日里，取满足「箱体振幅≤35% 且首尾收盘差≤15%」的最长窗口作为箱体（最短 60 个交易日，约 3 个月），当日收盘高于箱体上沿 ≥1%、且成交量 ≥ 箱体期均量 1.5 倍，才算放量突破；<b>创历史新高</b>——当日收盘高于上市以来（不含本月）前复权月线最高价，上市满 12 个月才参与。</p>' +
+          '<p class="sheet-copy" style="margin-top:10px">价格均为腾讯前复权，跨除权日可直接比较，但不等于当时成交价。剔除 ST/*ST、退市整理、北交所、停牌，以及流通市值 15 亿以下或 1500 亿以上。要求首尾收盘差≤15% 是为了不把「一路阴跌」当成横盘。</p>' +
+          '<p class="sheet-copy" style="margin-top:10px;color:var(--dim);font-size:12px">全市场扫描每天收盘后跑一次，只有当日快照；形态命中不代表后续一定上涨，收盘跌回箱体即形态失效。</p>' +
+          '<div class="sheet-actions"><button class="btn ghost" type="button" data-close-sheet>知道了</button></div>');
+        return;
+      }
       if (dim === 'seal') {
         UI.openSheet('涨停封单 · 口径说明',
           '<p class="sheet-copy">抓取当日全部涨停股（不含北交所），字段取自同花顺涨停池：封单量（手）、封单额（元）、流通市值、涨停类型、首封时间、连板数。</p>' +

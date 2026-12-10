@@ -18,6 +18,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -250,6 +251,32 @@ def seal_rows_of(pool, detail_map=None, day=""):
         out.append(row)
     out.sort(key=lambda r: -r["sfr"])
     return out
+
+
+def ensure_breakout(day):
+    """横盘突破 / 创历史新高的当日快照。
+
+    上游要扫全市场日线与月线（约 4600 只、4-5 分钟），所以只在「当日快照还没生成、
+    且已经过 15:05」时现扫一次；其余情况复用 data/raw/breakout.json。
+    """
+    path = os.path.join(RAW, "breakout.json")
+    try:
+        cur = json.load(open(path, encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        cur = {}
+    if str(cur.get("date") or "") == day:
+        return cur
+    now = datetime.now(CST)
+    if now.strftime("%H:%M") < "15:05":
+        return cur
+    try:
+        print("    横盘突破扫描中（全市场日线+月线，约 4-5 分钟）…")
+        subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "fetch_breakout.py")],
+                       timeout=1200, check=False)
+        return json.load(open(path, encoding="utf-8"))
+    except Exception as exc:  # noqa: BLE001
+        print("    横盘突破扫描失败：%s" % exc)
+        return cur
 
 
 def save_bigdata_arch(by_day, keep_days=90):
@@ -1321,6 +1348,30 @@ def build(dates, raw):
             break
     bigdata["seal"] = seal_block(seal_day) if seal_day else {"date": "", "total": 0, "top": 30, "rows": [], "stats": {}}
     bigdata["seal"]["archivedDays"] = len(seal_hist)
+
+    # ---- 横盘突破 / 创历史新高（全市场扫描，当日快照，按日归档 30 天）
+    bo = ensure_breakout(d2)
+    bigdata["breakout"] = {
+        "date": str(bo.get("date") or ""),
+        "generatedAt": str(bo.get("generatedAt") or ""),
+        "pool": bo.get("pool") or {},
+        "params": bo.get("params") or {},
+        "flat": bo.get("flat") or {"total": 0, "rows": []},
+        "high": bo.get("high") or {"total": 0, "rows": []},
+    }
+    bo_path = os.path.join(RAW, "breakout-archive.json")
+    try:
+        bo_arch = json.load(open(bo_path, encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        bo_arch = {}
+    if bigdata["breakout"]["date"]:
+        bo_arch[bigdata["breakout"]["date"]] = bigdata["breakout"]
+    bo_arch = {k: bo_arch[k] for k in sorted(bo_arch)[-30:]}
+    try:
+        atomic_write(bo_path, json.dumps(bo_arch, ensure_ascii=False, separators=(",", ":")))
+    except Exception as exc:  # noqa: BLE001
+        print("    横盘突破归档写入失败：%s" % exc)
+    bigdata["breakoutByDate"] = bo_arch
 
     now = datetime.now(CST)
     return {
