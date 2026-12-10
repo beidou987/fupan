@@ -556,6 +556,8 @@
   .tk-tr.is-ins-pick .c-stock b{color:#ffd79a}
   .ins-mark{display:inline-block;margin-left:4px;padding:0 4px;border-radius:4px;background:rgba(255,196,107,.2);
     color:#ffc46b;font-size:9px;font-style:normal;line-height:14px}
+  .ins-mark.ins-t3{background:rgba(255,196,107,.12);color:#d8a45f}
+  .ins-mark.ins-t3.is-on{background:rgba(255,196,107,.3);color:#ffd79a}
   @media(max-width:600px){.ins-sum{grid-template-columns:1fr}}
 
   /* 洞察分析 */
@@ -3115,6 +3117,20 @@
       var D = (window.TRACK_DATA && window.TRACK_DATA.insight) || window.INSIGHT_DATA;
       var idate = state.insDate && D && D.byDate && D.byDate[state.insDate] ? state.insDate : (D && D.dates ? D.dates[0] : null);
       var rankMap = {};
+      var top3Map = {};
+      var top3Count = 0;
+      if (D && D.byDate) {
+        Object.keys(D.byDate).forEach(function (day) {
+          var node = D.byDate[day] && D.byDate[day][sub];
+          (node && node.picks || []).forEach(function (p) {
+            (top3Map[p.code] = top3Map[p.code] || []).push({ d: day, rank: p.rank });
+            top3Count++;
+          });
+        });
+        Object.keys(top3Map).forEach(function (c) {
+          top3Map[c].sort(function (a, b) { return b.d.localeCompare(a.d); });
+        });
+      }
       if (D && idate && D.byDate[idate] && D.byDate[idate][sub] && D.byDate[idate][sub].picks) {
         D.byDate[idate][sub].picks.forEach(function (p) { rankMap[p.code] = p.rank; });
       }
@@ -3132,8 +3148,12 @@
           : '<span class="c-total ' + clsOf(r.total) + '">' + fmt(r.total) +
             '<em style="font-size:9px;color:var(--dim);margin-left:2px">T+' + (r.lastN == null ? '' : r.lastN) + '</em></span>';
         var irank = rankMap[r.c];
+        var t3 = top3Map[r.c] || [];
+        var t3Tip = t3.map(function (x) { return x.d.slice(5) + ' 第' + x.rank; }).join('、');
+        var t3Mark = t3.length ? '<span class="ins-mark ins-t3' + (irank ? ' is-on' : '') +
+          '" title="' + esc('Top3：' + t3Tip) + '">TOP3' + (t3.length > 1 ? '×' + t3.length : '') + '</span>' : '';
         return '<div class="tk-tr' + (irank ? ' is-ins-pick' : '') + '"><span class="c-stock"><i>' + (i + 1) + '</i><b>' + esc(r.n) + '</b>' +
-          '<em>' + r.c + (irank ? '<span class="ins-mark">洞察' + irank + '</span>' : '') + '</em></span>' +
+          '<em>' + r.c + t3Mark + '</em></span>' +
           '<span class="c-day0"><b>' + String(r.d).slice(5) + '</b><em>' + (r.bd ? '横盘 ' + r.bd + ' 日' : '历史新高') + '</em></span>' +
           tot + cells + '</div>';
       }).join('');
@@ -3155,7 +3175,10 @@
         : '<span class="c-total is-na">·</span>';
       var mean = '<div class="tk-tr tk-mean"><span class="c-stock"><b>均值</b></span>' +
         '<span class="c-day0"><em>' + rows.length + ' 只</em></span>' + totAvg + meanCells + '</div>';
-      var html = '<section class="tk-sec"><div class="tk-scroll"><div class="tk-tbl">' + th + body + mean + '</div></div></section>';
+      var t3Legend = top3Count ? '<p class="field-hint" style="margin:2px 0 4px"><span class="ins-mark ins-t3" style="margin-left:0">TOP3</span> = 曾进入洞察当日前三；本表共 ' +
+        top3Count + ' 次 / ' + Object.keys(top3Map).length + ' 只，重复入榜合并为 ×n' +
+        (idate ? '；金色行 = 当前选中日期 ' + idate.slice(5) + ' 的前三' : '') + '。</p>' : '';
+      var html = t3Legend + '<section class="tk-sec"><div class="tk-scroll"><div class="tk-tbl">' + th + body + mean + '</div></div></section>';
       if (locked) {
         html += '<div class="lock-wrap" style="margin-top:12px"><span><b>试用已结束</b> · 只显示最近 3 只</span>' +
           '<button class="lock-mini" type="button" data-lock-unlock>解锁全量</button></div>';
