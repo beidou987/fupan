@@ -3214,12 +3214,16 @@
       var meta;
       if (kind === 'flat') {
         meta = '横盘 ' + (m.days == null ? '—' : m.days + ' 日') + ' · 振幅 ' + (m.amp == null ? '—' : m.amp + '%') +
-          ' · 量比 ' + (m.vol == null ? '—' : m.vol) + ' · 市值 ' + (m.mv == null ? '—' : m.mv + ' 亿');
-      } else {
+          ' · 量比 ' + (m.vol == null ? '—' : m.vol) + ' · 市值 ' + (m.mv == null ? '—' : m.mv + ' 亿') +
+          ' · T+0 ' + fmt(m.pct) + '%';
+      } else if (kind === 'high') {
         meta = '上市 ' + (m.months == null ? '—' : m.months + ' 个月') + ' · 突破前高 ' +
-          (m.brk == null ? '—' : '+' + m.brk + '%') + ' · 市值 ' + (m.mv == null ? '—' : m.mv + ' 亿');
+          (m.brk == null ? '—' : '+' + m.brk + '%') + ' · 市值 ' + (m.mv == null ? '—' : m.mv + ' 亿') +
+          ' · T+0 ' + fmt(m.pct) + '%';
+      } else {
+        meta = p.signalDate.slice(5) + ' 突破 · 第 ' + p.hDays + ' 个交易日 · 较突破日 ' +
+          fmt(p.trend) + '% · 现价 ' + fmt(p.close) + ' · 市值 ' + (m.mv == null ? '—' : m.mv + ' 亿');
       }
-      meta += ' · T+0 ' + fmt(m.pct) + '%';
       return '<div class="ins-pick"><div class="ins-rank">' + p.rank + '</div><div class="ins-main">' +
         '<div class="ins-name"><b>' + esc(p.name) + '</b><em>' + p.code + '</em><span class="ins-score">' + p.score + '</span></div>' +
         '<div class="ins-meta">' + meta + '</div><ul class="ins-why">' +
@@ -3256,6 +3260,13 @@
           : '<p class="field-hint">当日该组没有信号。</p>';
         html += '</section>';
       });
+      var post = day.post;
+      if (post && post.picks && post.picks.length) {
+        html += '<section class="ins-sec"><div class="ins-sec-h"><b>突破后跟踪 · 当日 Top3</b><em>' +
+          date.slice(5) + ' · ' + post.n + ' 只仍在趋势' + (post.mainTheme ? ' · 主线 ' + esc(post.mainTheme) : '') +
+          '</em></div><p class="field-hint">只收录 1–3 个交易日内突破、现价仍在箱体上沿/前高之上且较突破日回撤 ≤5% 的票，已排除当日新信号。</p>' +
+          post.picks.map(function (p) { return insPickHtml(p, 'post'); }).join('') + '</section>';
+      }
       html += '<p class="field-hint" style="margin-top:12px">' + esc(D.note) +
         ' 板块热度截至 ' + (D.sectorDate || '最新交易日') + '；政策新闻只匹配当日及前两日标题命中板块名的条目。仅供研究，不构成投资建议。</p>';
       return html + '</div></div>';

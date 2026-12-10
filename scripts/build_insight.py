@@ -11,6 +11,7 @@ DATA = os.path.join(ROOT, "app/data.json")
 BOARDS = os.path.join(ROOT, "data/raw/stock-boards.json")
 EM_MEMBERS = os.path.join(ROOT, "data/raw/em-board-members.json")
 TRACK = os.path.join(ROOT, "app/data-track.json")
+BARS_PATH = os.path.join(ROOT, "data/raw/track-breakout-bars.json")
 OUT_JSON = os.path.join(ROOT, "app/data-insight.json")
 OUT_JS = os.path.join(ROOT, "app/data-insight.js")
 
@@ -45,6 +46,10 @@ def load():
 
 
 RAW, TRACK, CODE_BOARDS, SECTORS, SEC_DATES, NEWS = load()
+try:
+    BARS = json.load(open(BARS_PATH, encoding="utf-8"))
+except Exception:
+    BARS = {}
 
 
 def mm(day):
@@ -253,6 +258,59 @@ def overall(kind, track=None):
     }
 
 
+def post_node(day, days):
+    """突破后 1–3 个交易日仍在趋势中的票（排除当日新信号）。"""
+    idx = days.index(day)
+    prior = days[max(0, idx - 3):idx]
+    fresh = set()
+    for k in ("flat", "high"):
+        for x in RAW["days"][day][k]["rows"]:
+            fresh.add(x["c"])
+    cand = []
+    for pd in prior:
+        hd = idx - days.index(pd)
+        for kind in ("flat", "high"):
+            for x in RAW["days"][pd][kind]["rows"]:
+                if x["c"] in fresh:
+                    continue
+                b = BARS.get(x["c"]) or {}
+                cur, s0 = b.get(day), b.get(pd)
+                if not cur or not s0:
+                    continue
+                close, basec = cur.get("close"), s0.get("close")
+                hi = x.get("hi")
+                if close is None or basec is None or hi is None:
+                    continue
+                trend = (close / basec - 1) * 100
+                if close < hi * 0.995 or trend < -5:
+                    continue
+                base = pick_of(kind, x, pd)
+                trend_score = max(0.0, min(100.0, 50 + trend * 5))
+                score = round(base["score"] * 0.60 + trend_score * 0.25 + 15, 1)
+                reasons = [
+                    pd[5:] + " 突破（第 " + str(hd) + " 个交易日），现价 %.2f 较突破日 %+.2f%%，仍在%s %.2f 之上"
+                    % (close, trend, "箱体上沿" if kind == "flat" else "前高", hi)
+                ] + base["reasons"][:2]
+                item = dict(base)
+                item.update({
+                    "score": score, "reasons": reasons, "signalDate": pd, "hDays": hd,
+                    "trend": round(trend, 2), "kind": kind,
+                    "kindTitle": "突破横盘" if kind == "flat" else "创历史新高",
+                    "close": close,
+                })
+                cand.append(item)
+    cand.sort(key=lambda p: -p["score"])
+    for i, p in enumerate(cand, 1):
+        p["rank"] = i
+    theme_cnt = {}
+    for p in cand:
+        if p.get("theme"):
+            n = p["theme"]["name"]
+            theme_cnt[n] = theme_cnt.get(n, 0) + 1
+    main_theme = max(theme_cnt.items(), key=lambda kv: kv[1])[0] if theme_cnt else None
+    return {"n": len(cand), "picks": cand[:3], "mainTheme": main_theme}
+
+
 def build_payload(track=None):
     days = sorted(RAW.get("days") or {})
     by_date = {}
@@ -272,6 +330,7 @@ def build_payload(track=None):
                     theme_cnt[n] = theme_cnt.get(n, 0) + 1
             main_theme = max(theme_cnt.items(), key=lambda kv: kv[1])[0] if theme_cnt else None
             node[kind] = {"n": len(rows), "picks": top, "mainTheme": main_theme}
+        node["post"] = post_node(day, days)
         by_date[day] = node
     payload = {
         "generatedAt": RAW.get("generatedAt") or "",
@@ -292,10 +351,10 @@ def main():
     txt = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
     open(OUT_JSON, "w", encoding="utf-8").write(txt)
     open(OUT_JS, "w", encoding="utf-8").write("window.INSIGHT_DATA = " + txt + ";\n")
-    print("days", len(days), "bytes", len(txt))
-    for day in ("2026-12-10", "2026-11-23"):
-        for kind in ("flat", "high"):
-            node = by_date[day][kind]
+    print("days", payload["window"]["days"], "bytes", len(txt))
+    for day in ("2026-12-10", "2026-11-24"):
+        for kind in ("flat", "high", "post"):
+            node = payload["byDate"][day][kind]
             print(day, kind, node["n"], [(p["name"], p["score"]) for p in node["picks"]])
 
 
