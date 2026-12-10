@@ -279,6 +279,36 @@ def ensure_breakout(day):
         return cur
 
 
+def ensure_backtest(latest_day):
+    """横盘突破策略回测（近 1 年）。结果落后最新交易日且超过 7 天才重算。
+
+    全市场扫描约 5-8 分钟，所以不每天跑：endDate 已是最新交易日就跳过，
+    距上次生成不满 7 天也跳过；重算失败只打印，不影响主数据落盘。
+    """
+    path = os.path.join(RAW, "backtest.json")
+    try:
+        cur = json.load(open(path, encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        cur = {}
+    if str(cur.get("endDate") or "") == str(latest_day or ""):
+        return cur
+    gen = str(cur.get("generatedAt") or "")
+    if gen:
+        try:
+            if (datetime.now(CST) - datetime.fromisoformat(gen)).days < 7:
+                return cur
+        except Exception:  # noqa: BLE001
+            pass
+    try:
+        print("    回测重算中（全市场近 1 年日线，约 5-8 分钟）…")
+        subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "backtest_breakout.py")],
+                       timeout=1800, check=False)
+        return json.load(open(path, encoding="utf-8"))
+    except Exception as exc:  # noqa: BLE001
+        print("    回测重算失败：%s" % exc)
+        return cur
+
+
 def save_bigdata_arch(by_day, keep_days=90):
     """大数据「只有当日快照」的指标按日归档，保留最近 90 个交易日。
 
@@ -1762,6 +1792,8 @@ def main():
         if errs:
             raise RuntimeError("数据校验未通过：" + "；".join(errs))
         write_outputs(data, args.dry_run)
+        if not args.dry_run:
+            ensure_backtest(data["dataDate"])
         record("ok", {"dates": dates, "dryRun": args.dry_run})
         print("完成：%s → 指标 %d 行 / 题材 %d 个 / 梯队 %d 行 / 龙虎榜 %d 行"
               % (data["dataDate"], sum(len(g["rows"]) for g in data["ladder"]["groups"]),
