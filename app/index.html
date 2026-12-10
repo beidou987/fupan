@@ -1432,7 +1432,7 @@
     });
   }
 
-  /* 日期筛选只留四档：全部 / 最近一日 / 前一日 / 日历；更早的日期走日历弹层 */
+  /* 日期筛选只留四档：全部 / 最近一日 / 前天 / 日历；更早的日期走日历弹层 */
   function pad2(n) { return (n < 10 ? '0' : '') + n; }
   const TODAY_STR = (function () {
     const d = new Date();
@@ -1446,7 +1446,7 @@
   function relLabel(day) {
     if (day === TODAY_STR) return '今天';
     if (day === shiftDayStr(TODAY_STR, -1)) return '昨天';
-    if (day === shiftDayStr(TODAY_STR, -2)) return '前一日';
+    if (day === shiftDayStr(TODAY_STR, -2)) return '前天';
     return dayLabel(day);
   }
 
@@ -1456,7 +1456,7 @@
     const cur = store.get('newsDay') || 'all';
     const counts = dayCounts();
     const total = counts.reduce(function (n, c) { return n + c.n; }, 0);
-    /* 中间两档固定成「昨天 / 前一日」两个自然日：当天没归档就明写「无」，
+    /* 中间两档固定成「昨天 / 前天」两个自然日：当天没归档就明写「无」，
        不再让胶囊静默跳过——用户问「周日的消息呢」时，这一格就是答案 */
     const map = {};
     counts.forEach(function (c) { map[c.day] = c.n; });
@@ -1478,7 +1478,7 @@
       return chip(day, word + ' · ' + n);
     }
     const chips = [chip('all', '全部 ' + total), dayChip(yDay, '昨天')];
-    if (thirdDay) chips.push(dayChip(thirdDay, thirdDay === pDay ? '前一日' : relLabel(thirdDay)));
+    if (thirdDay) chips.push(dayChip(thirdDay, thirdDay === pDay ? '前天' : relLabel(thirdDay)));
     chips.push('<button type="button" class="day-chip is-cal" data-news-cal aria-pressed="' + calOn + '">' +
       esc(calOn ? '日历 · ' + dayLabel(cur) : '日历') + '</button>');
     bar.innerHTML = chips.join('');
