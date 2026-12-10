@@ -3104,7 +3104,7 @@
     var BT_H = (T.breakout && T.breakout.horizons) || [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
     var BT_SHOW = 3;
     function btTab(cur) {
-      var tabs = [['metric', '指标跟踪'], ['bt', '横盘突破']];
+      var tabs = [['metric', '指标跟踪'], ['bt', '突破跟踪']];
       return '<div class="tk-maintabs">' + tabs.map(function (t) {
         return '<button type="button" data-tk-tab="' + t[0] + '" aria-selected="' + (cur === t[0]) + '">' + t[1] + '</button>';
       }).join('') + '</div>';
