@@ -3104,10 +3104,24 @@
     var BT_H = (T.breakout && T.breakout.horizons) || [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
     var BT_SHOW = 3;
     function btTab(cur) {
-      var tabs = [['metric', '指标跟踪'], ['bt', '横盘突破'], ['backtest', '回测报告']];
+      var tabs = [['metric', '指标跟踪'], ['bt', '横盘突破']];
       return '<div class="tk-maintabs">' + tabs.map(function (t) {
         return '<button type="button" data-tk-tab="' + t[0] + '" aria-selected="' + (cur === t[0]) + '">' + t[1] + '</button>';
       }).join('') + '</div>';
+    }
+    function btSubTabs(B, cur) {
+      var G = (B && B.groups) || {};
+      var F = G.flat || { title: '突破横盘', total: 0 };
+      var H = G.high || { title: '创历史新高', total: 0 };
+      return '<div class="tk-days" style="padding-top:0">' +
+        ['flat', 'high'].map(function (k) {
+          var gk = k === 'flat' ? F : H;
+          return '<button class="tk-day' + (cur === k ? ' is-on' : '') + '" type="button" data-tk-sub="' + k + '">' +
+            esc(gk.title) + ' · ' + gk.total + '</button>';
+        }).join('') +
+        '<button class="tk-day' + (cur === 'insight' ? ' is-on' : '') + '" type="button" data-tk-sub="insight">洞察分析</button>' +
+        '<button class="tk-day' + (cur === 'backtest' ? ' is-on' : '') + '" type="button" data-tk-sub="backtest">回测报告</button>' +
+        '<button class="tk-day is-cal" type="button" data-tk-btq>口径说明</button></div>';
     }
     var BT_ROWS = 30;
     function btTableHtml(B, sub, all, locked) {
@@ -3197,12 +3211,13 @@
     }
     function btView() {
       var B = T.breakout;
+      var sub = state.sub || 'flat';
+      if (sub === 'backtest') return btReportView();
       var LOCK = !!(window.FUPAN_ACCESS && window.FUPAN_ACCESS.locked);
       var head = '<div class="tk-wrap">' + btTab('bt') + '<div class="tk-body">';
       if (!B || !B.groups || !B.groups.flat) {
         return head + '<p class="sheet-copy">还没有横盘突破信号。等大数据页生成当日榜单后，这里会追踪突破 / 新高之后 T+0 到 T+13 的逐日涨跌幅。</p></div></div>';
       }
-      var sub = state.sub || 'flat';
       if (sub === 'insight') return insightView(B);
       var G = B.groups[sub];
       var s = G.stats || {};
@@ -3210,14 +3225,7 @@
       (G.rows || []).forEach(function (r) { seen[r.d] = 1; });
       var days = Object.keys(seen).sort();
       var html = head;
-      html += '<div class="tk-days" style="padding-top:0">' +
-        ['flat', 'high'].map(function (k) {
-          var gk = B.groups[k];
-          return '<button class="tk-day' + (sub === k ? ' is-on' : '') + '" type="button" data-tk-sub="' + k + '">' +
-            esc(gk.title) + ' · ' + gk.total + '</button>';
-        }).join('') +
-        '<button class="tk-day' + (sub === 'insight' ? ' is-on' : '') + '" type="button" data-tk-sub="insight">洞察分析</button>' +
-        '<button class="tk-day is-cal" type="button" data-tk-btq>口径说明</button></div>';
+      html += btSubTabs(B, sub);
       var t0 = s['0'];
       var t13 = s['13'];
       html += '<p class="field-hint" style="margin-top:4px">' + G.total + ' 只（原始 ' + (G.rawTotal || G.total) +
@@ -3342,13 +3350,7 @@
       var date = state.insDate && D.byDate[state.insDate] ? state.insDate : D.dates[0];
       var day = D.byDate[date];
       var html = head;
-      html += '<div class="tk-days" style="padding-top:0">' +
-        ['flat', 'high'].map(function (k) {
-          var gk = B.groups[k];
-          return '<button class="tk-day" type="button" data-tk-sub="' + k + '">' + esc(gk.title) + ' · ' + gk.total + '</button>';
-        }).join('') +
-        '<button class="tk-day is-on" type="button" data-tk-sub="insight">洞察分析</button>' +
-        '<button class="tk-day is-cal" type="button" data-tk-btq>口径说明</button></div>';
+      html += btSubTabs(B, 'insight');
       html += '<p class="bt-meta" style="margin:2px 0 6px">每天分别给两组当日 Top3，按技术形态、题材热度、政策新闻、市值弹性与追高风险打分。选中的日期会在「突破横盘 153」「创历史新高 30」表内把这 3 只高亮标出。评分只用于研究排序，不是收益预测。</p>';
       var firstThree = D.dates.slice(0, 3);
       var older = firstThree.indexOf(date) === -1;
@@ -3427,7 +3429,7 @@
     }
     function btReportView() {
       var B = BT_RPT;
-      var head = '<div class="tk-wrap bt-wrap">' + btTab('backtest') + '<div class="tk-body">';
+      var head = '<div class="tk-wrap bt-wrap">' + btTab('bt') + '<div class="tk-body">' + btSubTabs(T.breakout, 'backtest');
       if (!B || !B.kinds) {
         return head + '<p class="sheet-copy">回测数据还没生成。首次运行会在收盘后扫描全市场近一年日线，约 5–8 分钟；' +
           '生成后这里显示两类信号的收益、胜率与净值曲线。</p></div></div>';
@@ -3543,8 +3545,8 @@
     }
 
     function render() {
+      if ((state.tab || 'metric') === 'backtest') { state.tab = 'bt'; state.sub = 'backtest'; }
       if ((state.tab || 'metric') === 'bt') return btView();
-      if ((state.tab || 'metric') === 'backtest') return btReportView();
       var day = currentDay();
       var LOCK = !!(window.FUPAN_ACCESS && window.FUPAN_ACCESS.locked);
       if (LOCK && day !== 'INSIGHT') {
