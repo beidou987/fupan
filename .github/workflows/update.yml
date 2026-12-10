@@ -17,6 +17,7 @@ on:
     # 脚本自身有收盘门禁（market_update.py 会剔除未收盘的当日），盘中或夜间跑只会得到上一交易日数据。
     - cron: '*/20 7-13 * * 1-5'
     - cron: '0 22 * * 1-5'
+    - cron: '0 1,9 * * 0,6'
   workflow_dispatch:
   # 改动 app/（例如 app/codes.js 码表、页面）时自动重新发布，不重跑抓数
   push:
