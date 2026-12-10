@@ -3234,6 +3234,13 @@
       var date = state.insDate && D.byDate[state.insDate] ? state.insDate : D.dates[0];
       var day = D.byDate[date];
       var html = head;
+      html += '<div class="tk-days" style="padding-top:0">' +
+        ['flat', 'high'].map(function (k) {
+          var gk = B.groups[k];
+          return '<button class="tk-day" type="button" data-tk-sub="' + k + '">' + esc(gk.title) + ' · ' + gk.total + '</button>';
+        }).join('') +
+        '<button class="tk-day is-on" type="button" data-tk-sub="insight">洞察分析</button>' +
+        '<button class="tk-day is-cal" type="button" data-tk-btq>口径说明</button></div>';
       html += '<p class="bt-meta" style="margin:2px 0 6px">逐日从当日已触发信号里，按技术形态、题材热度、政策新闻、市值弹性与追高风险打分，各取前 3。评分只用于研究排序，不是收益预测。</p>';
       html += '<div class="tk-days ins-days" style="padding-top:0">' + D.dates.map(function (d) {
         return '<button class="tk-day' + (d === date ? ' is-on' : '') + '" type="button" data-ins-date="' + d + '">' +
