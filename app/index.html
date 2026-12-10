@@ -3492,10 +3492,18 @@
         var tabBtn = e.target.closest('[data-tk-tab]');
         if (tabBtn) { state.tab = tabBtn.dataset.tkTab; state.btAll = false; store.set({ tkTab: state.tab }); paint(); return; }
         var subBtn = e.target.closest('[data-tk-sub]');
-        if (subBtn) { state.sub = subBtn.dataset.tkSub; state.btAll = false; store.set({ tkSub: state.sub }); paint(); return; }
+        if (subBtn) {
+          var fromInsight = state.sub === 'insight';
+          state.sub = subBtn.dataset.tkSub;
+          state.btAll = fromInsight && !!state.insDate;
+          state.locate = fromInsight && !!state.insDate && (state.sub === 'flat' || state.sub === 'high');
+          store.set({ tkSub: state.sub });
+          paint();
+          return;
+        }
         var insDay = e.target.closest('[data-ins-date]');
         if (insDay) { state.insDate = insDay.dataset.insDate; paint(); return; }
-        if (e.target.closest('[data-tk-locate]')) { state.locate = true; paint(); return; }
+        if (e.target.closest('[data-tk-locate]')) { state.btAll = true; state.locate = true; paint(); return; }
         if (e.target.closest('[data-tk-btall]')) { state.btAll = true; paint(); return; }
         if (e.target.closest('[data-tk-btless]')) { state.btAll = false; paint(); return; }
         if (e.target.closest('[data-tk-btq]')) { openBtNote(); return; }
