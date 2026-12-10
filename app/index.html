@@ -3584,6 +3584,29 @@
     box.dataset.ready = '1';
     paint();
   }
+  /* 洞察日历弹层：面板在 sheet 里，不在 trackBody 内，必须用 document 级委托 */
+  if (!window.__insCalBound) {
+    document.addEventListener('click', function (e) {
+      var move = e.target.closest('[data-ins-cal-move]');
+      if (move) {
+        var box2 = document.getElementById('insCalBox');
+        var head = box2 ? box2.querySelector('.cal-head span') : null;
+        var mTxt = head ? head.textContent.match(/(\d{4})\s*年\s*(\d+)\s*月/) : null;
+        if (!mTxt) return;
+        insCalState.y = Number(mTxt[1]);
+        insCalState.m = Number(mTxt[2]) - 1 + Number(move.dataset.insCalMove);
+        paintInsightCal();
+        return;
+      }
+      var pick = e.target.closest('[data-ins-cal-day]');
+      if (pick) {
+        state.insDate = pick.dataset.insCalDay;
+        UI.closeSheet();
+        paint();
+      }
+    });
+    window.__insCalBound = 1;
+  }
   /* 数据跟踪日历弹层：翻月 / 选日 / 回到全部 */
   if (!window.__tkcBound) {
     document.addEventListener('click', function (e) {
