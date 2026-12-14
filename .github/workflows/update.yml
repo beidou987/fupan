@@ -17,6 +17,8 @@ on:
     # 脚本自身有收盘门禁（market_update.py 会剔除未收盘的当日），盘中或夜间跑只会得到上一交易日数据。
     - cron: '*/20 7-13 * * 1-5'
     - cron: '0 22 * * 1-5'
+    # 周末与节假日行情没有新交易日，但消息面照常更新（以前只排到周一到周五，
+    # 周六周日整天没有归档，消息面就缺一天）：北京 09:00 / 17:00 各跑一次。
     - cron: '0 1,9 * * 0,6'
   workflow_dispatch:
   # 改动 app/（例如 app/codes.js 码表、页面）时自动重新发布，不重跑抓数
@@ -90,7 +92,9 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add app/data.js app/data.json app/data-track.js app/data-track.json data/raw
+          git add app/data.js app/data.json app/data-track.js app/data-track.json \
+                  app/data-insight.js app/data-insight.json \
+                  app/data-backtest.js app/data-backtest.json data/raw
           if git diff --staged --quiet; then
             echo "数据无变化，跳过提交"
             exit 0
@@ -118,3 +122,21 @@ jobs:
           git add -A
           git commit -q -m "deploy: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
           git push -f -q "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" gh-pages:gh-pages
+
+      # 数据已先发布；这一步只负责把“跟踪没有推进”暴露成红色运行，避免 continue-on-error 静默失败
+      - name: 校验数据跟踪新鲜度
+        if: github.event_name != 'push'
+        run: |
+          python - <<'PY'
+          import json, sys
+          core = json.load(open('app/data.json', encoding='utf-8'))
+          track = json.load(open('app/data-track.json', encoding='utf-8'))
+          target = str(core.get('dataDate') or '')
+          latest = str((track.get('progress') or {}).get('latestBar') or '')
+          print('核心数据日:', target)
+          print('数据跟踪最新日:', latest)
+          if not target or not latest or latest < target:
+              print('::error::数据跟踪未推进到核心交易日，请检查 track_update 日志')
+              sys.exit(1)
+          print('数据跟踪新鲜度检查通过')
+          PY
