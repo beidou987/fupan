@@ -31,6 +31,8 @@ from datetime import datetime
 import requests
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
+from build_insight import build_payload
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP = os.path.join(ROOT, "app")
 RAW = os.path.join(ROOT, "data", "raw")
@@ -972,17 +974,38 @@ def main(argv):
                 "流通市值取自腾讯快照（亿元），总盈利为买入价到最新收盘的累计收益。",
     }
 
-    bt = build_breakout_track(offline)
+    bt = None
+    try:
+        bt = build_breakout_track(offline)
+    except Exception as exc:  # noqa: BLE001
+        print("横盘突破跟踪失败（保留上一版，不阻断数据跟踪）：%s" % exc)
     if bt:
         payload["breakout"] = bt
+    else:
+        try:
+            old = json.load(open(os.path.join(APP, "data-track.json"), encoding="utf-8"))
+            if old.get("breakout"):
+                payload["breakout"] = old["breakout"]
+                print("横盘突破跟踪沿用上一版：%s" % (old["breakout"].get("asOf") or "unknown"))
+        except Exception:  # noqa: BLE001
+            pass
 
     # 逐日洞察（放在同一份 data-track 里，随现有 workflow 的 git add 一起提交）
     try:
-        import build_insight
-        payload["insight"] = build_insight.build_payload(payload)
+        payload["insight"] = build_payload(payload.get("breakout"))
         print("洞察：逐日 Top3 已生成（%d 个信号日）" % len(payload["insight"].get("dates") or []))
     except Exception as exc:
-        print("洞察生成失败（不影响主数据）：%s" % exc)
+        print("洞察生成失败（保留数据跟踪摘要）：%s" % exc)
+
+    # 兼容旧入口：只在拿到完整洞察包时同步，避免用摘要覆盖旧文件
+    if payload.get("insight") and payload["insight"].get("window"):
+        ins = json.dumps(payload["insight"], ensure_ascii=False, separators=(",", ":"))
+        for name in ("data-insight.js", "data-insight.json"):
+            path = os.path.join(APP, name)
+            tmp = path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as fh:
+                fh.write(("window.INSIGHT_DATA = " + ins + ";\n") if name.endswith(".js") else ins)
+            os.replace(tmp, path)
 
     # 写前端数据（js + json）
     js = "window.TRACK_DATA = " + json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + ";\n"
