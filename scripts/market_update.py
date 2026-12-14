@@ -265,7 +265,11 @@ def ensure_breakout(day):
     except Exception:  # noqa: BLE001
         cur = {}
     if str(cur.get("date") or "") == day:
-        return cur
+        # 空快照不能当作有效结果：否则当天永远不再重扫，突破跟踪会一直沿用旧版
+        flat_n = int(((cur.get("flat") or {}).get("total") or 0))
+        high_n = int(((cur.get("high") or {}).get("total") or 0))
+        if flat_n + high_n > 0:
+            return cur
     now = datetime.now(CST)
     if now.strftime("%H:%M") < "15:05":
         return cur
