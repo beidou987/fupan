@@ -3099,8 +3099,8 @@
         '<em>' + p.signalDays + '/' + p.targetDays + ' 信号日 · T+' + p.maxHorizon + '</em></div>' +
         '<div class="tk-bar"><i style="width:' + pct + '%"></i></div></div>';
     }
-    /* ---------------- 横盘突破跟踪：T+0（命中当日）~ T+13 ---------------- */
-    var BT_H = (T.breakout && T.breakout.horizons) || [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
+    /* ---------------- 横盘突破跟踪：T+0（命中当日）~ T+30 ---------------- */
+    var BT_H = (T.breakout && T.breakout.horizons) || Array.apply(null, Array(31)).map(function (_, i) { return i; });
     var BT_SHOW = 3;
     function btTab(cur) {
       var tabs = [['metric', '指标跟踪'], ['bt', '突破跟踪']];
@@ -3198,7 +3198,7 @@
     function openBtNote() {
       UI.openSheet('横盘突破跟踪 · 口径',
         '<div class="sheet-copy">' +
-        '<p><b>T+0</b> 指监测抓到的那一天（信号日）的涨跌幅；往后 13 个交易日依次是 T+1 … T+13，每一列都是<b>该交易日当天的涨跌幅</b>。</p>' +
+        '<p><b>T+0</b> 指监测抓到的那一天（信号日）的涨跌幅；往后 30 个交易日依次是 T+1 … T+30，每一列都是<b>该交易日当天的涨跌幅</b>。持有期未走满时显示「·」。</p>' +
         '<p><b>总收益</b> = 命中前一日收盘 → 最新可得交易日收盘的累计涨幅，等于各日涨跌幅连乘；数值后的小字是已算到的 T+N。</p>' +
         '<p>价格统一取腾讯前复权；停牌无成交的日子在该股自己的交易日序列里顺延，个别行时间轴会差一两天。</p>' +
         '<p>「突破横盘」= 横盘 ≥ 3 个月且放量破箱；「创历史新高」= 收盘站上上市以来（不含当月）前复权月线最高价，阈值与大数据页同一套。</p>' +
@@ -3213,7 +3213,7 @@
       var LOCK = !!(window.FUPAN_ACCESS && window.FUPAN_ACCESS.locked);
       var head = '<div class="tk-wrap">' + btTab('bt') + '<div class="tk-body">';
       if (!B || !B.groups || !B.groups.flat) {
-        return head + '<p class="sheet-copy">还没有横盘突破信号。等大数据页生成当日榜单后，这里会追踪突破 / 新高之后 T+0 到 T+13 的逐日涨跌幅。</p></div></div>';
+        return head + '<p class="sheet-copy">还没有横盘突破信号。等大数据页生成当日榜单后，这里会追踪突破 / 新高之后 T+0 到 T+30 的逐日涨跌幅。</p></div></div>';
       }
       if (sub === 'insight') return insightView(B);
       var G = B.groups[sub];
@@ -3225,13 +3225,15 @@
       html += btSubTabs(B, sub);
       var t0 = s['0'];
       var t13 = s['13'];
+      var t30 = s['30'];
       html += '<p class="field-hint" style="margin-top:4px">' + G.total + ' 只（原始 ' + (G.rawTotal || G.total) +
         ' 条命中，同一只股票只保留最近一次）· 按 T+0 日期倒序，最新在最上面 · ' +
         (days.length ? days[0].slice(5) + ' ~ ' + days[days.length - 1].slice(5) : '—') +
         '。T+0 是抓到当天的涨跌幅，T+1 起是之后每个交易日；「·」表示还没到期。</p>';
       html += '<div class="tk-meta" style="margin:6px 0 0"><span>T+0 均值 ' +
         (t0 ? fmt(t0.avg) + '% · 胜率 ' + t0.win + '%' : '—') + '</span>' +
-        '<em>T+13 均值 ' + (t13 ? fmt(t13.avg) + '% · n' + t13.n : '还没到期') + '</em></div>';
+        '<em>T+13 均值 ' + (t13 ? fmt(t13.avg) + '% · n' + t13.n : '还没到期') + '</em>' +
+        '<em>T+30 均值 ' + (t30 ? fmt(t30.avg) + '% · n' + t30.n : '还没到期') + '</em></div>';
       var ID = (window.TRACK_DATA && window.TRACK_DATA.insight) || window.INSIGHT_DATA;
       var iday = state.insDate && ID && ID.byDate && ID.byDate[state.insDate] ? state.insDate : (ID && ID.dates ? ID.dates[0] : null);
       if (ID && iday && ID.byDate[iday] && ID.byDate[iday][sub] && (ID.byDate[iday][sub].picks || []).length) {
