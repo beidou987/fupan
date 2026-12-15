@@ -779,7 +779,7 @@ def build(dates, raw):
 
     # ---- 30 个交易日矩阵：同一份同花顺板块数据，横轴为日期
     hist = load_opt("history.json")
-    hist_dates = [d for d in (hist.get("dates") or []) if d] or list(dates)
+    hist_dates = [d for d in (hist.get("dates") or []) if d and (not dates or d <= dates[-1])] or list(dates)
     hist_blocks = hist.get("blocks") or {}
     hist_pools = hist.get("pools") or {}
     sector_dates = [mmdd(d) for d in hist_dates]
@@ -1468,6 +1468,16 @@ def validate(data, dates):
     total_rows = sum(len(g["rows"]) for g in data["ladder"]["groups"])
     if total_rows < 20:
         errs.append("涨停梯队个股过少：%d 行（疑似当日数据未就绪）" % total_rows)
+    # 硬门禁：四个日期必须指向同一个已收盘交易日，防止盘中半成品混入主数据
+    target = dates[-1]
+    if str(data.get("dataDate") or "") != target:
+        errs.append("dataDate 与目标交易日不一致：%s != %s" % (data.get("dataDate"), target))
+    if (data.get("sectorDates") or [])[-1:] != [mmdd(target)]:
+        errs.append("题材日期未对齐：%s" % ((data.get("sectorDates") or [])[-1:]))
+    if ((data.get("ladder") or {}).get("dates") or [])[-1:] != [mmdd(target)]:
+        errs.append("梯队日期未对齐：%s" % (((data.get("ladder") or {}).get("dates") or [])[-1:]))
+    if ((data.get("bigdata") or {}).get("dates") or [])[-1:] != [target]:
+        errs.append("大数据日期未对齐：%s" % (((data.get("bigdata") or {}).get("dates") or [])[-1:]))
     # 龙虎榜在收盘后 17:00 才由交易所公布：15:10 那次跑不到，只降级标注，不能因此整站停更
     bill = data["billboard"].get(dates[-1]) or {}
     if len(bill.get("rows") or []) < 20:

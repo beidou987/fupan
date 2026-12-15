@@ -251,6 +251,13 @@ def collect_signals(data):
     return sig
 
 
+def clip_bars(bars, cutoff):
+    """只保留核心 dataDate 及之前的日线，防止盘中/未来数据污染跟踪。"""
+    if not cutoff:
+        return dict(bars or {})
+    return {d: v for d, v in (bars or {}).items() if str(d) <= str(cutoff)}
+
+
 def compute(sig, bars, today, now_hm):
     """算一条信号的买入价、各持有期收益与「总盈利」（买入 → 最新收盘）。"""
     s = bars or {}
@@ -816,8 +823,10 @@ def bt_stats(rows):
     return out
 
 
-def build_breakout_track(offline):
+def build_breakout_track(offline, cutoff=None):
     days, asof, back = load_breakout_days()
+    if cutoff:
+        days = {d: p for d, p in (days or {}).items() if str(d) <= str(cutoff)}
     sigs = bt_signals(days)
     if not sigs:
         return None
@@ -839,7 +848,7 @@ def build_breakout_track(offline):
         os.replace(tmp, BT_CACHE)
     rows = []
     for s in sigs:
-        info = bt_compute(s, cache.get(s["c"]) or {})
+        info = bt_compute(s, clip_bars(cache.get(s["c"]) or {}, cutoff))
         r = dict(s)
         r.update(info)
         rows.append(r)
@@ -864,7 +873,7 @@ def build_breakout_track(offline):
                         "rows": sub}
     return {
         "generatedAt": datetime.now().astimezone().isoformat(timespec="seconds"),
-        "asOf": asof, "backDays": back,
+        "asOf": min(asof, cutoff) if cutoff and asof else (cutoff or asof), "backDays": back,
         "signalDays": len({s["d"] for s in sigs}),
         "horizons": BT_HORIZONS, "groups": groups,
         "fetched": fetched, "failed": len(failed),
@@ -881,7 +890,10 @@ def main(argv):
         print("缺少 app/data.json，先跑 market_update.py")
         return 1
     data = json.load(open(data_path, encoding="utf-8"))
+    cutoff = str(data.get("dataDate") or "")
     signals = collect_signals(data)
+    if cutoff:
+        signals = [s for s in signals if str(s.get("d")) <= cutoff]
     if not signals:
         print("没有可用信号（bigdata.byDate 为空）")
         return 1
@@ -946,7 +958,7 @@ def main(argv):
         "noFill": sum(1 for r in rows if r["status"] == "no_fill"),
         "pending": sum(1 for r in rows if r["status"] == "pending"),
         "stocks": len({r["code"] for r in rows}),
-        "latestBar": max((max((cache.get(c) or {}).keys()) for c in codes if cache.get(c)), default=""),
+        "latestBar": max((max((d for d in (cache.get(c) or {}) if not cutoff or str(d) <= cutoff), default="") for c in codes if cache.get(c)), default=""),
         "mcapCovered": sum(1 for r in rows if r["mcap"] is not None),
     }
 
@@ -977,7 +989,7 @@ def main(argv):
 
     bt = None
     try:
-        bt = build_breakout_track(offline)
+        bt = build_breakout_track(offline, cutoff)
     except Exception as exc:  # noqa: BLE001
         print("横盘突破跟踪失败（保留上一版，不阻断数据跟踪）：%s" % exc)
     if bt:

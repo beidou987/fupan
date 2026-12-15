@@ -1,0 +1,118 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""发布前硬门禁：所有模块必须指向同一个核心交易日。
+
+任何日期不一致都退出非 0，工作流因此不会提交或发布半成品。
+"""
+import argparse
+import json
+import os
+import sys
+
+
+def load(path, label, errors):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return json.load(fh)
+    except Exception as exc:  # noqa: BLE001
+        errors.append("%s 无法读取：%s" % (label, exc))
+        return {}
+
+
+def last(value):
+    return value[-1] if isinstance(value, list) and value else None
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--app", default=os.path.join(os.path.dirname(os.path.dirname(
+        os.path.abspath(__file__))), "app"))
+    args = parser.parse_args()
+    app = args.app
+    errors = []
+    warnings = []
+
+    core = load(os.path.join(app, "data.json"), "data.json", errors)
+    track = load(os.path.join(app, "data-track.json"), "data-track.json", errors)
+    insight = load(os.path.join(app, "data-insight.json"), "data-insight.json", errors)
+    if errors:
+        print("\n".join("ERROR: " + e for e in errors))
+        return 1
+
+    data_date = str(core.get("dataDate") or "")
+    if not data_date:
+        errors.append("data.json.dataDate 为空")
+        print("数据一致性检查失败：dataDate 为空")
+        return 1
+    mmdd = data_date[5:10]
+
+    core_checks = [
+        ("data.json.dates", last(core.get("dates")), data_date),
+        ("data.json.sectorDates", last(core.get("sectorDates")), mmdd),
+        ("data.json.ladder.dates", last((core.get("ladder") or {}).get("dates")), mmdd),
+        ("data.json.bigdata.dates", last((core.get("bigdata") or {}).get("dates")), data_date),
+    ]
+    for label, value, expected in core_checks:
+        if value != expected:
+            errors.append("%s 最后日期 %r != %r（dataDate=%s）" %
+                          (label, value, expected, data_date))
+
+    # 不允许任何未来日期进入主数据
+    for label, values in [
+        ("sectorDates", core.get("sectorDates") or []),
+        ("ladder.dates", (core.get("ladder") or {}).get("dates") or []),
+    ]:
+        for value in values:
+            full = data_date[:5] + str(value) if len(str(value)) == 5 else str(value)
+            if full > data_date:
+                errors.append("%s 含未来日期 %s（dataDate=%s）" % (label, value, data_date))
+    for value in (core.get("bigdata") or {}).get("dates") or []:
+        if str(value) > data_date:
+            errors.append("bigdata.dates 含未来日期 %s" % value)
+
+    progress = track.get("progress") or {}
+    breakout = track.get("breakout") or {}
+    sample = (track.get("insight") or {}).get("sample") or {}
+    latest_bar = str(progress.get("latestBar") or "")
+    breakout_asof = str(breakout.get("asOf") or "")
+    insight_day = str(sample.get("latestDay") or "")
+    for label, value in [
+        ("data-track.progress.latestBar", latest_bar),
+        ("data-track.breakout.asOf", breakout_asof),
+        ("data-track.insight.sample.latestDay", insight_day),
+    ]:
+        if value != data_date:
+            errors.append("%s=%r != dataDate=%r" % (label, value, data_date))
+
+    for row in (track.get("signals") or []):
+        if str(row.get("d") or "") > data_date:
+            errors.append("data-track.signals 含未来信号日 %s" % row.get("d"))
+            break
+    for group in (breakout.get("groups") or {}).values():
+        for row in (group.get("rows") or []):
+            if str(row.get("d") or "") > data_date:
+                errors.append("breakout.rows 含未来信号日 %s" % row.get("d"))
+                break
+
+    insight_day_2 = str((insight.get("sample") or {}).get("latestDay") or "")
+    if insight_day_2 != data_date:
+        errors.append("data-insight.sample.latestDay=%r != dataDate=%r" % (insight_day_2, data_date))
+
+    # 龙虎榜在 17:00 后才公布，缺失只提示，不作为阻断项
+    if not (core.get("billboard") or {}).get(data_date):
+        warnings.append("龙虎榜 %s 尚未归档（收盘后公布，可下次补全）" % data_date)
+
+    if errors:
+        print("数据一致性检查失败：")
+        for error in errors:
+            print("  ERROR:", error)
+        return 1
+    for warning in warnings:
+        print("  WARN:", warning)
+    print("数据一致性检查通过：core=%s track=%s breakout=%s insight=%s" %
+          (data_date, latest_bar, breakout_asof, insight_day))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
