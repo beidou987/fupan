@@ -87,6 +87,10 @@ jobs:
         continue-on-error: true
         run: python scripts/track_update.py
 
+      - name: 校验全模块日期一致性
+        if: github.event_name != 'push'
+        run: python scripts/validate_snapshot.py
+
       - name: 提交数据到 main
         if: github.event_name != 'push'
         run: |
