@@ -46,7 +46,7 @@ BUCKETS = [("1-3", 1, 3), ("4-6", 4, 6), ("7-10", 7, 10)]
 MCAP_BANDS = [("<50亿", 0, 50), ("50-100亿", 50, 100), ("100-300亿", 100, 300), (">300亿", 300, 1e9)]
 HORIZONS = [0, 1, 2, 3, 5, 10, 15, 21]
 BT_CACHE = os.path.join(RAW, "track-breakout-bars.json")
-BT_HORIZONS = list(range(0, 14))
+BT_HORIZONS = list(range(0, 31))
 BT_KEEP = 160
 BT_COUNT = 200
 KEEP_DAYS = 90
@@ -710,7 +710,7 @@ def attach_history(insight, hist, day):
 
 # ---------------------------------------------------------------- 横盘突破跟踪
 # 信号来源：data/raw/breakout.json 的 days（逐日 flat=突破横盘 / high=创历史新高）
-# 追踪口径：命中当日 = T+0，往后 13 个交易日为 T+1~T+13，每列是**当日涨跌幅**；
+# 追踪口径：命中当日 = T+0，往后 30 个交易日为 T+1~T+30，每列是**当日涨跌幅**；
 #           总收益 = T+0 至最新可得交易日收盘相对命中前一日收盘的累计涨幅。
 
 
@@ -868,7 +868,7 @@ def build_breakout_track(offline):
         "signalDays": len({s["d"] for s in sigs}),
         "horizons": BT_HORIZONS, "groups": groups,
         "fetched": fetched, "failed": len(failed),
-        "note": "同一只股票多次命中只保留最近一次（表里一只股票一行，按 T+0 日期倒序）；T+0 为命中当日（监测抓到）的涨跌幅，T+1~T+13 是之后每个交易日的涨跌幅；"
+        "note": "同一只股票多次命中只保留最近一次（表里一只股票一行，按 T+0 日期倒序）；T+0 为命中当日（监测抓到）的涨跌幅，T+1~T+30 是之后每个交易日的涨跌幅；"
                 "总收益 = T+0 至最新可得交易日收盘的累计涨幅（等于各日涨跌幅连乘，基准是命中前一日收盘）；"
                 "价格均用腾讯前复权；停牌无成交的日子在该股序列里顺延。",
     }
