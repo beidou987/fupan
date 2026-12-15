@@ -954,6 +954,7 @@ def main(argv):
                      for m in (data.get("bigdata") or {}).get("stockMetrics") or [] if m.get("available")}
     latest_day = max({r["d"] for r in rows})
     insight = build_insight(rows, metric_titles, latest_day)
+    insight_summary = insight
     hist = save_history(snapshot_of(insight), latest_day)
     attach_history(insight, hist, latest_day)
 
@@ -992,8 +993,12 @@ def main(argv):
 
     # 逐日洞察（放在同一份 data-track 里，随现有 workflow 的 git add 一起提交）
     try:
-        payload["insight"] = build_payload(payload.get("breakout"))
-        print("洞察：逐日 Top3 已生成（%d 个信号日）" % len(payload["insight"].get("dates") or []))
+        daily_insight = build_payload(payload.get("breakout"))
+        # 顶部“指标跟踪”的洞察要摘要，逐日视图要 byDate；两者必须共存
+        merged_insight = dict(daily_insight)
+        merged_insight.update(insight_summary)
+        payload["insight"] = merged_insight
+        print("洞察：摘要 + 逐日 Top3 已生成（%d 个信号日）" % len(merged_insight.get("dates") or []))
     except Exception as exc:
         print("洞察生成失败（保留数据跟踪摘要）：%s" % exc)
 
