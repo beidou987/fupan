@@ -3227,7 +3227,7 @@
       var t13 = s['13'];
       var t30 = s['30'];
       html += '<p class="field-hint" style="margin-top:4px">' + G.total + ' 只（原始 ' + (G.rawTotal || G.total) +
-        ' 条命中，同一只股票只保留最近一次）· 按 T+0 日期倒序，最新在最上面 · ' +
+        ' 条命中，同一只股票只保留最早一次；T+0 从首次命中起算）· 按 T+0 日期倒序，最新在最上面 · ' +
         (days.length ? days[0].slice(5) + ' ~ ' + days[days.length - 1].slice(5) : '—') +
         '。T+0 是抓到当天的涨跌幅，T+1 起是之后每个交易日；「·」表示还没到期。</p>';
       html += '<div class="tk-meta" style="margin:6px 0 0"><span>T+0 均值 ' +
