@@ -856,13 +856,13 @@ def build_breakout_track(offline, cutoff=None):
     for kind, title in (("flat", "突破横盘"), ("high", "创历史新高")):
         sub = [r for r in rows if r["g"] == kind]
         raw_total = len(sub)
-        # 同一只股票多次命中只保留最近一次：表里一只股票一行，整表按 T+0 日期倒序
-        latest = {}
+        # 同一只股票多次命中只保留最早一次：T+0 从首次命中日开始，后续 T+N 不被重复命中重置。
+        firsts = {}
         for r in sub:
-            cur = latest.get(r["c"])
-            if cur is None or str(r["d"]) > str(cur["d"]):
-                latest[r["c"]] = r
-        sub = list(latest.values())
+            cur = firsts.get(r["c"])
+            if cur is None or str(r["d"]) < str(cur["d"]):
+                firsts[r["c"]] = r
+        sub = list(firsts.values())
         sub.sort(key=lambda r: (str(r["d"]),
                                 r["brk"] if r["brk"] is not None else (r["pct"] or 0)),
                  reverse=True)
@@ -877,7 +877,7 @@ def build_breakout_track(offline, cutoff=None):
         "signalDays": len({s["d"] for s in sigs}),
         "horizons": BT_HORIZONS, "groups": groups,
         "fetched": fetched, "failed": len(failed),
-        "note": "同一只股票多次命中只保留最近一次（表里一只股票一行，按 T+0 日期倒序）；T+0 为命中当日（监测抓到）的涨跌幅，T+1~T+30 是之后每个交易日的涨跌幅；"
+        "note": "同一只股票多次命中只保留最早一次（T+0 从首次命中日开始，后续 T+N 不被重复命中重置；表里一只股票一行，按 T+0 日期倒序）；T+0 为命中当日（监测抓到）的涨跌幅，T+1~T+30 是之后每个交易日的涨跌幅；"
                 "总收益 = T+0 至最新可得交易日收盘的累计涨幅（等于各日涨跌幅连乘，基准是命中前一日收盘）；"
                 "价格均用腾讯前复权；停牌无成交的日子在该股序列里顺延。",
     }
