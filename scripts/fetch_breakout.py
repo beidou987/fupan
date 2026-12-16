@@ -233,6 +233,11 @@ def main():
                 print("  拉取 %d/%d，有效 %d，用时 %.0fs"
                       % (i, len(keep), len(series), (dt.datetime.now() - t0).total_seconds()))
 
+    coverage = len(series) / len(keep) if keep else 0
+    if coverage < 0.80:
+        print("    突破扫描不完整：仅加载 %d/%d 只（%.1f%%），不写入快照，保留上一版" %
+              (len(series), len(keep), coverage * 100))
+        return 1
     ref = max(series.values(), key=lambda x: len(x[0]))[0] if series else []
     targets = [b["d"] for b in ref[-BACK_DAYS:]]
     days = {}

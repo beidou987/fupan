@@ -265,10 +265,14 @@ def ensure_breakout(day):
     except Exception:  # noqa: BLE001
         cur = {}
     if str(cur.get("date") or "") == day:
-        # 空快照不能当作有效结果：否则当天永远不再重扫，突破跟踪会一直沿用旧版
+        # 空快照不能当作有效结果；覆盖率不足的盘中/断流快照也不能复用。
         flat_n = int(((cur.get("flat") or {}).get("total") or 0))
         high_n = int(((cur.get("high") or {}).get("total") or 0))
-        if flat_n + high_n > 0:
+        pool = cur.get("pool") or {}
+        loaded = int(pool.get("loaded") or 0)
+        scanned = int(pool.get("scanned") or 0)
+        covered = not scanned or loaded >= int(scanned * 0.8)
+        if flat_n + high_n > 0 and covered:
             return cur
     now = datetime.now(CST)
     if now.strftime("%H:%M") < "15:05":
@@ -1478,6 +1482,11 @@ def validate(data, dates):
         errs.append("梯队日期未对齐：%s" % (((data.get("ladder") or {}).get("dates") or [])[-1:]))
     if ((data.get("bigdata") or {}).get("dates") or [])[-1:] != [target]:
         errs.append("大数据日期未对齐：%s" % (((data.get("bigdata") or {}).get("dates") or [])[-1:]))
+    bo = ((data.get("bigdata") or {}).get("breakout") or {})
+    bo_pool = bo.get("pool") or {}
+    bo_loaded, bo_scanned = int(bo_pool.get("loaded") or 0), int(bo_pool.get("scanned") or 0)
+    if bo_scanned and bo_loaded < int(bo_scanned * 0.8):
+        errs.append("突破快照覆盖不足：%d/%d（低于 80%%）" % (bo_loaded, bo_scanned))
     # 龙虎榜在收盘后 17:00 才由交易所公布：15:10 那次跑不到，只降级标注，不能因此整站停更
     bill = data["billboard"].get(dates[-1]) or {}
     if len(bill.get("rows") or []) < 20:
