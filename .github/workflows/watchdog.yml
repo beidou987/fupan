@@ -1,0 +1,73 @@
+name: 数据更新看门狗
+
+# 仅作 update.yml 的独立兜底：
+# - GitHub 自带 cron 在本仓库会延迟/漏触发，外部 cron-job.org 也可能失效；
+# - 本工作流按收盘后固定时点检查 Pages 的 dataDate，若仍不是当天，则调用
+#   update.yml 的 workflow_dispatch，把真正的抓取交给原工作流。
+# - 不直接写数据，不绕过 validate_snapshot.py 和原子发布。
+
+on:
+  schedule:
+    # 北京时间 15:20 / 18:20 / 21:20（UTC 07:20 / 10:20 / 13:20）
+    - cron: '20 7 * * 1-5'
+    - cron: '20 10 * * 1-5'
+    - cron: '20 13 * * 1-5'
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  nudge:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检查当日数据并触发主更新
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python - <<'PY'
+          import datetime as dt
+          import json
+          import os
+          import urllib.request
+
+          now = dt.datetime.now(dt.timezone(dt.timedelta(hours=8)))
+          today = now.strftime('%Y-%m-%d')
+          # 收盘前不触发；15:05 之后才需要当日数据。
+          if now.weekday() >= 5 or (now.hour, now.minute) < (15, 5):
+              print('非交易日或未到收盘门禁，跳过:', now.isoformat(timespec='minutes'))
+              raise SystemExit(0)
+
+          url = 'https://beidou987.github.io/fupan/data.json?freshness=' + now.strftime('%Y%m%d%H%M%S')
+          try:
+              with urllib.request.urlopen(url, timeout=45) as resp:
+                  data = json.load(resp)
+          except Exception as exc:
+              print('读取 Pages 失败，仍触发一次更新:', exc)
+              data = {}
+
+          data_date = str(data.get('dataDate') or '')
+          print('Pages dataDate:', data_date or '(empty)', 'today:', today)
+          if data_date >= today:
+              print('当日数据已发布，无需重复触发')
+              raise SystemExit(0)
+
+          token = os.environ.get('GH_TOKEN') or os.environ.get('GITHUB_TOKEN')
+          if not token:
+              print('缺少 GH_TOKEN')
+              raise SystemExit(1)
+          req = urllib.request.Request(
+              'https://api.github.com/repos/beidou987/fupan/actions/workflows/update.yml/dispatches',
+              data=json.dumps({'ref': 'main'}).encode(),
+              method='POST',
+              headers={
+                  'Authorization': 'Bearer ' + token,
+                  'Accept': 'application/vnd.github+json',
+                  'X-GitHub-Api-Version': '2022-11-28',
+                  'Content-Type': 'application/json',
+              },
+          )
+          with urllib.request.urlopen(req, timeout=30) as resp:
+              print('已触发 update.yml，HTTP', resp.status)
+          PY
