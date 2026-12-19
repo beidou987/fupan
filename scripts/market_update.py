@@ -275,7 +275,9 @@ def ensure_breakout(day):
         if flat_n + high_n > 0 and covered:
             return cur
     now = datetime.now(CST)
-    if now.strftime("%H:%M") < "15:05":
+    today = now.strftime("%Y-%m-%d")
+    # 同日必须等收盘；补跑上一交易日（含周末/次日早上）不受当前时钟限制。
+    if str(day) == today and now.strftime("%H:%M") < "15:05":
         return cur
     try:
         print("    横盘突破扫描中（全市场日线+月线，约 4-5 分钟）…")

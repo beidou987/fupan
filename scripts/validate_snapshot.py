@@ -76,13 +76,15 @@ def main():
     latest_bar = str(progress.get("latestBar") or "")
     breakout_asof = str(breakout.get("asOf") or "")
     insight_day = str(sample.get("latestDay") or "")
-    for label, value in [
-        ("data-track.progress.latestBar", latest_bar),
-        ("data-track.breakout.asOf", breakout_asof),
-        ("data-track.insight.sample.latestDay", insight_day),
-    ]:
-        if value != data_date:
-            errors.append("%s=%r != dataDate=%r" % (label, value, data_date))
+    if latest_bar != data_date:
+        errors.append("data-track.progress.latestBar=%r != dataDate=%r" % (latest_bar, data_date))
+    # 突破/洞察是派生模块：抓取偶发失败时保留上一版并告警，不能用它阻断当天主数据。
+    if breakout_asof != data_date:
+        warnings.append("data-track.breakout.asOf=%r != dataDate=%r（保留上一版突破快照，下次补扫）" %
+                        (breakout_asof, data_date))
+    if insight_day != data_date:
+        warnings.append("data-track.insight.sample.latestDay=%r != dataDate=%r（洞察摘要滞后）" %
+                        (insight_day, data_date))
 
     for row in (track.get("signals") or []):
         if str(row.get("d") or "") > data_date:
@@ -96,7 +98,8 @@ def main():
 
     insight_day_2 = str((insight.get("sample") or {}).get("latestDay") or "")
     if insight_day_2 != data_date:
-        errors.append("data-insight.sample.latestDay=%r != dataDate=%r" % (insight_day_2, data_date))
+        warnings.append("data-insight.sample.latestDay=%r != dataDate=%r（洞察文件滞后）" %
+                        (insight_day_2, data_date))
 
     # 龙虎榜在 17:00 后才公布，缺失只提示，不作为阻断项
     if not (core.get("billboard") or {}).get(data_date):
