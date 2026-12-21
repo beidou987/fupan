@@ -2888,6 +2888,8 @@
             if (all && a.d !== b.d) return a.d < b.d ? -1 : 1;
             return a.rank - b.rank;
           });
+        var hitCodes = [];
+        rows.forEach(function (r) { if (hitCodes.indexOf(r.code) < 0) hitCodes.push(r.code); });
         if (!rows.length) {
           var empty = state.q ? ('没有匹配「' + esc(state.q) + '」的股票 · 可切换分类再搜') : (all ? '还没有该指标信号' : '当日该指标无信号');
           return '<section class="tk-sec"><div class="tk-sec-h">' + esc(m.title) +
@@ -2942,7 +2944,7 @@
           okN + ' 只</em></span>' + mcAvg + totAvg + avgs + '</div>';
         var dset = [];
         rows.forEach(function (r) { if (dset.indexOf(r.d) === -1) dset.push(r.d); });
-        return '<section class="tk-sec"><div class="tk-sec-h">' + esc(m.title) + '<em>' + (state.q ? '匹配 ' + rows.length + ' 只' : rows.length + ' 只') +
+        return '<section class="tk-sec"><div class="tk-sec-h">' + esc(m.title) + '<em>' + (state.q ? '匹配 ' + hitCodes.length + ' 只' : rows.length + ' 只') +
           (all ? ' · ' + dset.length + ' 个信号日' : '') + ' · 单位 %</em></div>' +
           '<div class="tk-scroll"><div class="tk-tbl">' + th + body + mean + '</div></div></section>';
       }).join('');
