@@ -982,7 +982,10 @@ def build(dates, raw):
             concept_text = (concept_text + "+" + info["hybk"]) if concept_text else info["hybk"]
         row = {"name": info["n"], "code": code,
                "side": {"t": "龙虎", "c": "green"} if code in bills_map[d2] else None,
-               "concepts": concept_text or "—", "boards": thematic,
+               "concepts": concept_text or "—",
+               "concept": "+".join(thematic) if thematic else "—",
+               "industry": info["hybk"] or "—",
+               "boards": thematic,
                "themes": theme_of.get(code, []),
                "reason": (reason_by_day.get(d2) or {}).get(code) or "",
                "reasons": {mmdd(d): (reason_by_day.get(d) or {}).get(code) or "" for d in hist_dates}}
