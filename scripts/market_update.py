@@ -944,6 +944,24 @@ def build(dates, raw):
     for d in dates:
         union |= set(pool_by_day[d])
 
+    # 涨停原因按交易日归档：连板梯队「概念/原因」列优先展示同花顺官方原因，
+    # 概念/行业只作为该日无原因快照时的回退，不能再把概念标签冒充涨停原因。
+    reason_by_day = {}
+    for d in hist_dates:
+        m = {}
+        for x in ((hist_pools.get(d) or {}).get("list") or []):
+            code = x.get("c")
+            reason = (x.get("reason") or "").strip()
+            if code and reason:
+                m[code] = reason
+        reason_by_day[d] = m
+    for d in dates:
+        for x in ((ths_pools_raw.get(d) or {}).get("list") or []):
+            code = x.get("code")
+            reason = (x.get("reason_type") or "").strip()
+            if code and reason:
+                reason_by_day.setdefault(d, {}).setdefault(code, reason)
+
     def day_cell(code, day_pool, date):
         x = day_pool.get(code)
         if x:
@@ -965,7 +983,9 @@ def build(dates, raw):
         row = {"name": info["n"], "code": code,
                "side": {"t": "龙虎", "c": "green"} if code in bills_map[d2] else None,
                "concepts": concept_text or "—", "boards": thematic,
-               "themes": theme_of.get(code, [])}
+               "themes": theme_of.get(code, []),
+               "reason": (reason_by_day.get(d2) or {}).get(code) or "",
+               "reasons": {mmdd(d): (reason_by_day.get(d) or {}).get(code) or "" for d in hist_dates}}
         for d in dates:
             row["d" + mmdd(d)] = day_cell(code, pool_by_day[d], d)
         if code in pool_by_day[d2]:
