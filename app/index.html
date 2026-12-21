@@ -3237,7 +3237,9 @@
         var cells = BT_H.map(function (n) {
           var v = r.seq ? r.seq[n] : null;
           if (v == null) return '<span class="c-ret is-na">·</span>';
-          return '<span class="c-ret ' + clsOf(v) + '">' + fmt(v) + '</span>';
+          var rd = r.seqDates && r.seqDates[n] ? String(r.seqDates[n]).slice(5) : '';
+          return '<span class="c-ret ' + clsOf(v) + '">' + fmt(v) +
+            (rd ? '<em class="c-ret-date">' + rd + '</em>' : '') + '</span>';
         }).join('');
         var tot = r.total == null
           ? '<span class="c-total is-na">·</span>'
@@ -3285,7 +3287,7 @@
     function openBtNote() {
       UI.openSheet('横盘突破跟踪 · 口径',
         '<div class="sheet-copy">' +
-        '<p><b>T+0</b> 指监测抓到的那一天（信号日）的涨跌幅；往后 30 个交易日依次是 T+1 … T+30，每一列都是<b>该交易日当天的涨跌幅</b>。持有期未走满时显示「·」。</p>' +
+        '<p><b>T+0</b> 指监测抓到的那一天（信号日）的涨跌幅；往后 30 个交易日依次是 T+1 … T+30，每一列都是<b>该交易日当天的涨跌幅</b>。每个收益下方的小字，是该行对应的交易日日期；持有期未走满时显示「·」。</p>' +
         '<p><b>总收益</b> = 命中前一日收盘 → 最新可得交易日收盘的累计涨幅，等于各日涨跌幅连乘；数值后的小字是已算到的 T+N。</p>' +
         '<p>价格统一取腾讯前复权；停牌无成交的日子在该股自己的交易日序列里顺延，个别行时间轴会差一两天。</p>' +
         '<p>「突破横盘」= 横盘 ≥ 3 个月且放量破箱；「创历史新高」= 收盘站上上市以来（不含当月）前复权月线最高价，阈值与大数据页同一套。</p>' +
