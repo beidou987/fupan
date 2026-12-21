@@ -519,7 +519,8 @@
   .c-buy{width:84px;flex:none;padding:6px 8px;display:flex;flex-direction:column;justify-content:center;gap:1px;border-left:1px solid var(--line);position:sticky;left:120px;z-index:2;background:#131d31;border-right:1px solid var(--line-strong)}
   .c-buy b{font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
   .c-buy em{font-style:normal;font-size:9.5px;color:var(--dim)}
-  .c-ret{width:46px;flex:none;display:flex;align-items:center;justify-content:center;font-size:10.5px;font-variant-numeric:tabular-nums;border-left:1px solid var(--line)}
+  .c-ret{width:46px;flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:10.5px;line-height:1.15;font-variant-numeric:tabular-nums;border-left:1px solid var(--line)}
+  .c-ret-date{font-size:8px;font-style:normal;font-weight:400;color:var(--dim);letter-spacing:0;line-height:1.1;margin-top:1px}
   .tk-thead .c-stock,.tk-thead .c-buy{justify-content:center;font-size:10px;color:var(--dim)}
   .tk-thead .c-ret{font-size:10px;color:var(--dim)}
   .c-ret.up{color:#ff7a63}
@@ -2905,7 +2906,9 @@
           var cells = HS.map(function (n) {
             var v = r.rets[String(n)];
             if (v == null) return '<span class="c-ret is-na">·</span>';
-            return '<span class="c-ret ' + clsOf(v) + '">' + fmt(v) + '</span>';
+            var rd = r.retDates && r.retDates[String(n)] ? String(r.retDates[String(n)]).slice(5) : '';
+            return '<span class="c-ret ' + clsOf(v) + '">' + fmt(v) +
+              (rd ? '<em class="c-ret-date">' + rd + '</em>' : '') + '</span>';
           }).join('');
           var sub = all ? (r.d.slice(5) + ' ' + r.code) : r.code;
           var buySub = (r.entryDate ? r.entryDate.slice(5) : '待定') + (tag ? ' ' + tag : '');
@@ -3601,7 +3604,7 @@
       var body = day === 'INSIGHT'
         ? insightHtml()
         : secs(day) + '<p class="field-hint" style="margin-top:12px">默认列全部信号日（早的在上，有收益的在前）；' +
-          '点上方日期只看当天。左右滑动看 T+0 到 T+21，「·」表示还没到期。流通市值取自腾讯快照（亿元），' +
+          '点上方日期只看当天。左右滑动看 T+0 到 T+21，「·」表示还没到期。每个收益下方的小字，是该行对应的交易日日期；同一只股票若多日触发，会按信号日分行展示，每行买入价与 T+N 各自独立。流通市值取自腾讯快照（亿元），' +
           '总盈利是买入价到最新收盘的累计收益（后面小字是已持有的交易日数）。T+0 是买入当日收盘的浮动收益，' +
           'A 股当日不能卖出，仅供参考。买入价 = 信号次日开盘价（前复权），收益按买入后第 N 个交易日收盘计算；' +
           '一字板买不进的不计入统计。满 22 个交易日才有 T+21。</p>';
