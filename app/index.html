@@ -11,7 +11,25 @@
 <link rel="preload" href="data.js" as="script">
 <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, viewport-fit=cover">
+<script>
+(function () {
+  try {
+    var meta = document.querySelector('meta[name="viewport"]');
+    var sw = window.screen && screen.width ? screen.width : 0;
+    var sh = window.screen && screen.height ? screen.height : sw;
+    var phone = sw > 0 && Math.min(sw, sh) < 600;
+    var vv = window.visualViewport;
+    var zoomedOut = !!vv && vv.scale < 0.9;
+    var tooWide = sw > 0 && window.innerWidth > sw * 1.4;
+    if (!meta || !phone || (!zoomedOut && !tooWide)) return;
+    if (sessionStorage.getItem('fupan.fit.v1')) return;
+    sessionStorage.setItem('fupan.fit.v1', '1');
+    meta.setAttribute('content', 'width=' + Math.round(sw) + ', initial-scale=1, minimum-scale=1, viewport-fit=cover');
+    location.reload();
+  } catch (e) {}
+})();
+</script>
 <meta name="theme-color" content="#070d19">
 <meta name="description" content="移动端股票复盘工具：消息面、题材轮动、资金大数据、连板梯队与个人复盘。每日收盘后自动更新。">
 <title>盘星定北 · 股票复盘</title>
@@ -64,6 +82,10 @@
   @media (min-width:600px){
     body{background:radial-gradient(80% 60% at 50% 0%,#0a1426 0%,#03060c 70%)}
     .app-shell{box-shadow:0 0 80px rgba(0,0,0,.55)}
+  }
+  @media (min-width:600px) and (max-width:899px){
+    .app-shell{max-width:100%}
+    .tabbar,.sheet{max-width:100%}
   }
 
   /* 图标 */
