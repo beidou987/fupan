@@ -44,7 +44,7 @@ SIG_ARCHIVE = os.path.join(RAW, "track-signals.json")
 METRICS = ["mainflow", "attack", "inflow", "fund", "hot"]
 BUCKETS = [("1-3", 1, 3), ("4-6", 4, 6), ("7-10", 7, 10)]
 MCAP_BANDS = [("<50亿", 0, 50), ("50-100亿", 50, 100), ("100-300亿", 100, 300), (">300亿", 300, 1e9)]
-HORIZONS = [0, 1, 2, 3, 5, 10, 15, 21]
+HORIZONS = list(range(0, 22))
 BT_CACHE = os.path.join(RAW, "track-breakout-bars.json")
 BT_HORIZONS = list(range(0, 31))
 BT_KEEP = 160
@@ -265,24 +265,26 @@ def compute(sig, bars, today, now_hm):
     after = [d for d in dates if d > sig["d"]]
     if not after:
         return {"status": "pending", "entryDate": "", "entry": None, "rets": {},
-                "totalRet": None, "totalDays": None, "lastDate": ""}
+                "totalRet": None, "totalDays": None, "lastDate": "", "retDates": {}}
     b = after[0]
     # 当日未收盘时不算作已买入
     if b == today and now_hm < "15:05":
         return {"status": "pending", "entryDate": "", "entry": None, "rets": {},
-                "totalRet": None, "totalDays": None, "lastDate": ""}
+                "totalRet": None, "totalDays": None, "lastDate": "", "retDates": {}}
     row = s[b]
     entry = row["open"]
     if entry <= 0:
         return {"status": "halt", "entryDate": b, "entry": None, "rets": {},
-                "totalRet": None, "totalDays": None, "lastDate": ""}
+                "totalRet": None, "totalDays": None, "lastDate": "", "retDates": {}}
     one_word = abs(row["high"] - row["low"]) < 1e-9 and abs(row["open"] - row["close"]) < 1e-9
     idx = dates.index(b)
     rets = {}
+    ret_dates = {}
     for n in HORIZONS:
         j = idx + n
         if j < len(dates):
             rets[str(n)] = round((s[dates[j]]["close"] / entry - 1) * 100, 2)
+            ret_dates[str(n)] = dates[j]
     status = "no_fill" if one_word else "ok"
     last_n = max(int(k) for k in rets) if rets else None
     total = rets.get(str(last_n)) if last_n is not None else None
@@ -290,6 +292,7 @@ def compute(sig, bars, today, now_hm):
         "status": status, "entryDate": b, "entry": round(entry, 2), "rets": rets,
         "totalRet": total, "totalDays": last_n,
         "lastDate": dates[idx + last_n] if last_n is not None else "",
+        "retDates": ret_dates,
     }
 
 
