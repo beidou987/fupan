@@ -819,7 +819,7 @@
   .ladder-table.wide thead th{position:sticky;top:0;z-index:3}
   .ladder-table.wide th.corner,.ladder-table.wide td.corner{position:sticky;left:0;z-index:2;width:96px;min-width:96px;background:#0d1526;text-align:left;padding-left:10px}
   .ladder-table.wide thead th.corner{background:#0f1829;z-index:5}
-  .ladder-table.wide td.l-concept{width:130px;min-width:130px;text-align:left;font-size:10.5px}
+  .ladder-table.wide td.l-concept{width:150px;min-width:150px;text-align:left;font-size:10.5px;line-height:1.4;overflow-wrap:anywhere}
   .ladder-table.wide tr.ladder-group td.grp{text-align:left}
   /* 兑换码门禁 */
   #gateLayer{position:fixed;inset:0;z-index:9990;display:flex;align-items:center;justify-content:center;padding:20px;
@@ -1120,7 +1120,7 @@
       <div class="view-body flush" id="ladderBody">
         <div class="ladder-filter" id="ladderFilter" role="group" aria-label="梯队题材筛选"></div>
         <div class="ladder-wrap" id="ladderWrap"></div>
-        <p class="ladder-note" id="ladderNote">最近三个交易日真实涨停梯队；左右滑动查看历史列；筛选数量为 3 日相关个股（含断板）。</p>
+        <p class="ladder-note" id="ladderNote">最近三个交易日真实涨停梯队；左右滑动查看历史列；筛选数量为 3 日相关个股（含断板）。「概念/原因」按所选交易日优先显示同花顺涨停池的涨停原因，该日无原因快照时回退概念+行业；点击个股看明细。</p>
         <button class="fab" type="button" data-action="ladderSettings" aria-label="涨停梯队设置">
           <svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg>
         </button>
@@ -2448,6 +2448,8 @@
           name: row.name,
           code: row.code || '',
           themes: row.themes || [],
+          reasons: row.reasons || {},
+          reason: row.reason || '',
           cells: row.cells || {},
           d13: row['d' + L0],
           d16: row['d' + L1],
@@ -2604,10 +2606,11 @@
           const side = row.side && store.get('showSide')
             ? '<span class="side-tag ' + row.side.c + '">' + row.side.t + '</span>' : '';
           const label = store.get('hideStock') ? '标的 ' + String(++maskIndex).padStart(2, '0') : row.name;
+          const reasonText = (row.reasons && row.reasons[activeCol]) || row.concepts || '—';
           return '<tr class="l-row"' + (store.get('hideStock') || !row.code ? '' : ' data-stock="' + esc(row.code) + '" tabindex="0"') + '>' +
             '<td class="corner"><div class="l-namebox">' + side + '<span class="l-name">' + label + '</span></div></td>' +
             LADDER_DATES.map(function (d) { return stateCell(d, row.cells, activeCol); }).join('') +
-            '<td class="l-concept">' + row.concepts + '</td></tr>';
+            '<td class="l-concept" title="' + esc(reasonText) + '">' + esc(reasonText) + '</td></tr>';
         }).join('');
     }).join('');
 
