@@ -465,6 +465,14 @@
   .tk-metric-tabs::-webkit-scrollbar{display:none}
   .tk-metric-tabs button{flex:none;min-height:28px;padding:0 12px;border-radius:999px;font-size:11px;color:var(--muted);background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);white-space:nowrap}
   .tk-metric-tabs button[aria-selected="true"]{color:#fff;background:rgba(96,84,214,.28);border-color:rgba(140,130,255,.5);font-weight:600}
+  .tk-search{position:relative;display:flex;align-items:center;margin-top:6px}
+  .tk-search input{width:100%;height:32px;border-radius:10px;border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.05);color:var(--text);font-size:12px;padding:0 32px 0 30px;outline:none}
+  .tk-search input:focus{border-color:rgba(140,130,255,.5);background:rgba(96,84,214,.08)}
+  .tk-search input::placeholder{color:var(--dim)}
+  .tk-search input::-webkit-search-cancel-button{-webkit-appearance:none;display:none}
+  .tk-q-ico{position:absolute;left:9px;width:14px;height:14px;color:var(--dim);pointer-events:none}
+  .tk-q-clear{display:none;position:absolute;right:4px;width:24px;height:24px;border:0;border-radius:50%;background:rgba(255,255,255,.08);color:var(--muted);font-size:14px;line-height:1;cursor:pointer}
+  .tk-search.has-q .tk-q-clear{display:block}
   .bt-wrap{padding-bottom:14px}
   .bt-meta{font-size:11px;color:var(--dim);margin:6px 0 0;line-height:1.6}
   .bt-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}
@@ -2833,7 +2841,7 @@
     for (var i = 1; i <= 21; i++) HS.push(i);
     var p = T.progress;
     var state = { day: store.get('tkDay') || 'INSIGHT', tab: store.get('tkTab') || 'metric',
-      sub: store.get('tkSub') || 'flat', metric: store.get('tkMetric') || '', btAll: false };
+      sub: store.get('tkSub') || 'flat', metric: store.get('tkMetric') || '', q: store.get('tkQ') || '', btAll: false };
     function fmt(v) { return (v > 0 ? '+' : '') + Number(v).toFixed(2); }
     function clsOf(v) { return v > 0 ? 'up' : (v < 0 ? 'down' : 'flat'); }
     function dayList() {
@@ -2858,18 +2866,32 @@
             String(m.key === cur) + '">' + esc(m.title) + '</button>';
         }).join('') + '</div>';
     }
+    function searchHtml(day) {
+      if (day === 'INSIGHT' || (window.FUPAN_ACCESS && window.FUPAN_ACCESS.locked)) return '';
+      return '<div class="tk-search' + (state.q ? ' has-q' : '') + '">' +
+        '<svg class="tk-q-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>' +
+        '<input data-tk-q type="search" inputmode="search" enterkeyhint="search" autocomplete="off" placeholder="搜索当前分类：名称 / 代码" aria-label="搜索当前分类的股票" value="' + esc(state.q) + '">' +
+        '<button type="button" class="tk-q-clear" data-tk-q-clear aria-label="清空搜索">×</button>' +
+        '</div>';
+    }
+    function matchQ(r) {
+      var q = String(state.q || '').trim().toLowerCase();
+      if (!q) return true;
+      return String(r.name || '').toLowerCase().indexOf(q) >= 0 || String(r.code || '').indexOf(q) >= 0;
+    }
     function secs(day) {
       var all = day === 'ALL';
       var key = currentMetric();
       return T.metrics.filter(function (m) { return m.key === key; }).map(function (m) {
-        var rows = T.signals.filter(function (r) { return r.m === m.key && (all || r.d === day); })
+        var rows = T.signals.filter(function (r) { return r.m === m.key && (all || r.d === day) && matchQ(r); })
           .sort(function (a, b) {
             if (all && a.d !== b.d) return a.d < b.d ? -1 : 1;
             return a.rank - b.rank;
           });
         if (!rows.length) {
+          var empty = state.q ? ('没有匹配「' + esc(state.q) + '」的股票 · 可切换分类再搜') : (all ? '还没有该指标信号' : '当日该指标无信号');
           return '<section class="tk-sec"><div class="tk-sec-h">' + esc(m.title) +
-            '<em>' + (all ? '还没有该指标信号' : '当日该指标无信号') + '</em></div></section>';
+            '<em>' + empty + '</em></div></section>';
         }
         var th = '<div class="tk-tr tk-thead"><span class="c-stock">股票</span><span class="c-buy">买入</span>' +
           '<span class="c-mcap">流通市值</span><span class="c-total">总盈利</span>' +
@@ -2920,7 +2942,7 @@
           okN + ' 只</em></span>' + mcAvg + totAvg + avgs + '</div>';
         var dset = [];
         rows.forEach(function (r) { if (dset.indexOf(r.d) === -1) dset.push(r.d); });
-        return '<section class="tk-sec"><div class="tk-sec-h">' + esc(m.title) + '<em>' + rows.length + ' 只' +
+        return '<section class="tk-sec"><div class="tk-sec-h">' + esc(m.title) + '<em>' + (state.q ? '匹配 ' + rows.length + ' 只' : rows.length + ' 只') +
           (all ? ' · ' + dset.length + ' 个信号日' : '') + ' · 单位 %</em></div>' +
           '<div class="tk-scroll"><div class="tk-tbl">' + th + body + mean + '</div></div></section>';
       }).join('');
@@ -3116,7 +3138,7 @@
         '<div class="tk-meta"><span>' + p.signals + ' 条 · ' + p.stocks + ' 只 · 到期 ' + p.okSignals +
         ' · 一字板 ' + p.noFill + ' · 待买 ' + p.pending + '</span>' +
         '<em>' + p.signalDays + '/' + p.targetDays + ' 信号日 · T+' + p.maxHorizon + '</em></div>' +
-        '<div class="tk-bar"><i style="width:' + pct + '%"></i></div>' + metricTabsHtml(day) + '</div>';
+        '<div class="tk-bar"><i style="width:' + pct + '%"></i></div>' + metricTabsHtml(day) + searchHtml(day) + '</div>';
     }
     /* ---------------- 横盘突破跟踪：T+0（命中当日）~ T+30 ---------------- */
     var BT_H = (T.breakout && T.breakout.horizons) || Array.apply(null, Array(31)).map(function (_, i) { return i; });
@@ -3600,6 +3622,18 @@
         if (tabBtn) { state.tab = tabBtn.dataset.tkTab; state.btAll = false; store.set({ tkTab: state.tab }); paint(); return; }
         var metricBtn = e.target.closest('[data-tk-metric]');
         if (metricBtn) { state.metric = metricBtn.dataset.tkMetric; store.set({ tkMetric: state.metric }); paint(); return; }
+        var qClear = e.target.closest('[data-tk-q-clear]');
+        if (qClear) {
+          state.q = '';
+          store.set({ tkQ: '' });
+          var qIn = box.querySelector('[data-tk-q]');
+          var qWrap = qClear.closest('.tk-search');
+          if (qWrap) qWrap.classList.remove('has-q');
+          if (qIn) { qIn.value = ''; qIn.focus(); }
+          var qBody = box.querySelector('.tk-body');
+          if (qBody && currentDay() !== 'INSIGHT') qBody.innerHTML = secs(currentDay());
+          return;
+        }
         var subBtn = e.target.closest('[data-tk-sub]');
         if (subBtn) {
           var fromInsight = state.sub === 'insight';
@@ -3627,6 +3661,18 @@
         if (empty && UI.toast) { UI.toast(empty.dataset.tkEmpty.slice(5) + ' 没有榜单信号'); return; }
         var d = e.target.closest('[data-tk-day]');
         if (d) { state.day = d.dataset.tkDay; store.set({ tkDay: state.day }); paint(); }
+      });
+      box.addEventListener('input', function (e) {
+        var q = e.target.closest('[data-tk-q]');
+        if (!q) return;
+        state.q = q.value;
+        store.set({ tkQ: state.q });
+        var wrap = q.closest('.tk-search');
+        if (wrap) wrap.classList.toggle('has-q', !!state.q.trim());
+        if ((state.tab || 'metric') === 'metric' && currentDay() !== 'INSIGHT') {
+          var body = box.querySelector('.tk-body');
+          if (body) body.innerHTML = secs(currentDay());
+        }
       });
       box.dataset.bound = '1';
     }
