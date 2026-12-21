@@ -461,6 +461,10 @@
   .tk-maintabs{display:flex;gap:6px;padding:8px 0 6px}
   .tk-maintabs button{min-height:30px;padding:0 14px;border-radius:999px;font-size:12px;color:var(--muted);background:rgba(255,255,255,.05);border:1px solid transparent}
   .tk-maintabs button[aria-selected="true"]{color:#fff;background:rgba(96,84,214,.28);border-color:rgba(140,130,255,.5);font-weight:600}
+  .tk-metric-tabs{display:flex;gap:6px;overflow-x:auto;padding:5px 0 1px;margin-top:2px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  .tk-metric-tabs::-webkit-scrollbar{display:none}
+  .tk-metric-tabs button{flex:none;min-height:28px;padding:0 12px;border-radius:999px;font-size:11px;color:var(--muted);background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);white-space:nowrap}
+  .tk-metric-tabs button[aria-selected="true"]{color:#fff;background:rgba(96,84,214,.28);border-color:rgba(140,130,255,.5);font-weight:600}
   .bt-wrap{padding-bottom:14px}
   .bt-meta{font-size:11px;color:var(--dim);margin:6px 0 0;line-height:1.6}
   .bt-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}
@@ -2829,7 +2833,7 @@
     for (var i = 1; i <= 21; i++) HS.push(i);
     var p = T.progress;
     var state = { day: store.get('tkDay') || 'INSIGHT', tab: store.get('tkTab') || 'metric',
-      sub: store.get('tkSub') || 'flat', btAll: false };
+      sub: store.get('tkSub') || 'flat', metric: store.get('tkMetric') || '', btAll: false };
     function fmt(v) { return (v > 0 ? '+' : '') + Number(v).toFixed(2); }
     function clsOf(v) { return v > 0 ? 'up' : (v < 0 ? 'down' : 'flat'); }
     function dayList() {
@@ -2840,9 +2844,24 @@
       return days;
     }
     function currentDay() { return state.day; }
+    function currentMetric() {
+      var keys = T.metrics.map(function (m) { return m.key; });
+      if (keys.indexOf(state.metric) < 0) state.metric = keys[0] || '';
+      return state.metric;
+    }
+    function metricTabsHtml(day) {
+      if (day === 'INSIGHT') return '';
+      var cur = currentMetric();
+      return '<div class="tk-metric-tabs" role="tablist" aria-label="指标分类">' +
+        T.metrics.map(function (m) {
+          return '<button type="button" role="tab" data-tk-metric="' + m.key + '" aria-selected="' +
+            String(m.key === cur) + '">' + esc(m.title) + '</button>';
+        }).join('') + '</div>';
+    }
     function secs(day) {
       var all = day === 'ALL';
-      return T.metrics.map(function (m) {
+      var key = currentMetric();
+      return T.metrics.filter(function (m) { return m.key === key; }).map(function (m) {
         var rows = T.signals.filter(function (r) { return r.m === m.key && (all || r.d === day); })
           .sort(function (a, b) {
             if (all && a.d !== b.d) return a.d < b.d ? -1 : 1;
@@ -3097,7 +3116,7 @@
         '<div class="tk-meta"><span>' + p.signals + ' 条 · ' + p.stocks + ' 只 · 到期 ' + p.okSignals +
         ' · 一字板 ' + p.noFill + ' · 待买 ' + p.pending + '</span>' +
         '<em>' + p.signalDays + '/' + p.targetDays + ' 信号日 · T+' + p.maxHorizon + '</em></div>' +
-        '<div class="tk-bar"><i style="width:' + pct + '%"></i></div></div>';
+        '<div class="tk-bar"><i style="width:' + pct + '%"></i></div>' + metricTabsHtml(day) + '</div>';
     }
     /* ---------------- 横盘突破跟踪：T+0（命中当日）~ T+30 ---------------- */
     var BT_H = (T.breakout && T.breakout.horizons) || Array.apply(null, Array(31)).map(function (_, i) { return i; });
@@ -3579,6 +3598,8 @@
       box.addEventListener('click', function (e) {
         var tabBtn = e.target.closest('[data-tk-tab]');
         if (tabBtn) { state.tab = tabBtn.dataset.tkTab; state.btAll = false; store.set({ tkTab: state.tab }); paint(); return; }
+        var metricBtn = e.target.closest('[data-tk-metric]');
+        if (metricBtn) { state.metric = metricBtn.dataset.tkMetric; store.set({ tkMetric: state.metric }); paint(); return; }
         var subBtn = e.target.closest('[data-tk-sub]');
         if (subBtn) {
           var fromInsight = state.sub === 'insight';
