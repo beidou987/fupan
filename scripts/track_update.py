@@ -788,6 +788,7 @@ def fetch_bt_many(codes, cache):
 def bt_compute(sig, bars):
     dates = sorted(bars or {})
     empty = {"status": "no_data", "seq": [None] * len(BT_HORIZONS),
+             "seqDates": [None] * len(BT_HORIZONS),
              "total": None, "lastN": None, "lastDate": "", "base": None}
     if not dates or sig["d"] not in dates:
         return empty
@@ -797,7 +798,7 @@ def bt_compute(sig, bars):
     base = bars[dates[i - 1]]["close"]
     if not base or base <= 0:
         return empty
-    seq, lastn = [], None
+    seq, seq_dates, lastn = [], [], None
     for n in BT_HORIZONS:
         j = i + n
         if j < len(dates):
@@ -805,13 +806,15 @@ def bt_compute(sig, bars):
             cur = bars[dates[j]]["close"]
             if prev and prev > 0:
                 seq.append(round((cur / prev - 1) * 100, 2))
+                seq_dates.append(dates[j])
                 lastn = n
                 continue
         seq.append(None)
+        seq_dates.append(None)
     if lastn is None:
         return empty
     total = round((bars[dates[i + lastn]]["close"] / base - 1) * 100, 2)
-    return {"status": "ok", "seq": seq, "total": total, "lastN": lastn,
+    return {"status": "ok", "seq": seq, "seqDates": seq_dates, "total": total, "lastN": lastn,
             "lastDate": dates[i + lastn], "base": round(base, 2)}
 
 
