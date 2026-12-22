@@ -3047,12 +3047,12 @@
         return plain(d, word + ' · ' + n);
       }
       var html = '<div class="tk-days">' +
-        '<button class="tk-day tk-ins-btn' + (day === 'INSIGHT' ? ' is-on' : '') +
-        '" type="button" data-tk-day="INSIGHT">洞察分析</button>' +
         plain('ALL', '全部') + counted(yDay, '昨天');
       if (third) html += third === pDay ? counted(pDay, '前天') : counted(third, '最近 ' + third.slice(5));
       html += '<button class="tk-day is-cal' + (calOn ? ' is-on' : '') + '" type="button" data-tk-cal>' +
         (calOn ? '日历 · ' + day.slice(5) : '日历') + '</button>';
+      html += '<button class="tk-day tk-ins-btn' + (day === 'INSIGHT' ? ' is-on' : '') +
+        '" type="button" data-tk-day="INSIGHT">洞察分析</button>';
       return html + '</div>';
     }
 
