@@ -73,6 +73,39 @@ def main():
     progress = track.get("progress") or {}
     breakout = track.get("breakout") or {}
     sample = (track.get("insight") or {}).get("sample") or {}
+
+    # ---- 结构字段门禁：防止旧脚本重建后把前端依赖字段悄悄删掉 ----
+    ladder_rows = [row for group in ((core.get("ladder") or {}).get("groups") or [])
+                   for row in (group.get("rows") or [])]
+    if ladder_rows:
+        miss_concept = sum(1 for row in ladder_rows if not str(row.get("concept") or "").strip())
+        miss_industry = sum(1 for row in ladder_rows if not str(row.get("industry") or "").strip())
+        bad_reasons = sum(1 for row in ladder_rows if not isinstance(row.get("reasons"), dict))
+        if miss_concept:
+            errors.append("ladder 行缺少 concept：%d/%d" % (miss_concept, len(ladder_rows)))
+        if miss_industry:
+            errors.append("ladder 行缺少 industry：%d/%d" % (miss_industry, len(ladder_rows)))
+        if bad_reasons:
+            errors.append("ladder 行缺少 reasons（应为 dict）：%d/%d" % (bad_reasons, len(ladder_rows)))
+    else:
+        errors.append("data.json.ladder.groups 没有可校验的梯队行")
+
+    for group_name in ("flat", "high"):
+        rows = (((breakout.get("groups") or {}).get(group_name) or {}).get("rows") or [])
+        miss_seq_dates = 0
+        bad_seq_len = 0
+        for row in rows:
+            seq = row.get("seq")
+            seq_dates = row.get("seqDates")
+            if not isinstance(seq_dates, list):
+                miss_seq_dates += 1
+                continue
+            if isinstance(seq, list) and len(seq_dates) != len(seq):
+                bad_seq_len += 1
+        if miss_seq_dates:
+            errors.append("breakout.%s 行缺少 seqDates：%d/%d" % (group_name, miss_seq_dates, len(rows)))
+        if bad_seq_len:
+            errors.append("breakout.%s 的 seqDates 与 seq 长度不一致：%d/%d" % (group_name, bad_seq_len, len(rows)))
     latest_bar = str(progress.get("latestBar") or "")
     breakout_asof = str(breakout.get("asOf") or "")
     insight_day = str(sample.get("latestDay") or "")
