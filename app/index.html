@@ -400,6 +400,8 @@
   .bd-empty b{display:block;color:#ffb37a;font-size:12.5px;margin-bottom:4px}
   /* 涨停封单：卡片（封流比前 10）+「前 30 名」弹层 */
   .bd-val i{display:block;font-style:normal;font-size:9.5px;font-weight:400;color:var(--dim);margin-top:1px}
+  .bd-val i.up{color:var(--up)}
+  .bd-val i.down{color:var(--down)}
   .bd-more{display:block;width:100%;margin-top:10px;min-height:32px;border-radius:10px;border:1px solid rgba(140,130,255,.45);background:rgba(96,84,214,.18);color:#cfc6ff;font-size:11.5px;font-weight:600}
   .ss-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:0 0 10px}
   .ss-stat{font-size:11px;color:var(--dim);line-height:1.5;margin-right:auto}
@@ -2299,12 +2301,16 @@
       ? [r.c, '横盘 ' + r.days + ' 日', '振幅 ' + r.amp + '%'].join(' · ')
       : [r.c, '上市 ' + Math.max(1, Math.round((r.months || 0) / 12)) + ' 年', '前高 ' + r.hi].join(' · ');
     const val = (tab === 'flat' ? '破箱 +' : '新高 +') + Number(r.brk).toFixed(2) + '%';
+    const pct = Number(r.pct);
+    const pctOk = isFinite(pct);
+    const pctText = pctOk ? '当日 ' + (pct >= 0 ? '+' : '') + pct.toFixed(2) + '%' : '当日 —';
+    const pctCls = pctOk && pct < 0 ? 'down' : 'up';
     const w = Math.min(100, Math.max(6, Math.round(Math.abs(r.brk) / 15 * 100)));
     return '<li class="bd-row">' +
       '<span class="bd-rank' + cls + '">' + (i + 1) + '</span>' +
       '<span class="bd-name" title="' + esc(sub) + '">' + esc(r.n) + '</span>' +
       '<span class="bd-track"><span class="bd-bar" style="--w:' + w + '%"></span></span>' +
-      '<span class="bd-val">' + esc(val) + '</span></li>';
+      '<span class="bd-val">' + esc(val) + '<i class="' + pctCls + '">' + esc(pctText) + '</i></span></li>';
   }
 
   function bdBreakoutCard(date, locked) {
@@ -2365,15 +2371,18 @@
       const left = tab === 'flat'
         ? esc(r.c + ' · 横盘 ' + r.days + ' 日 · 箱体 ' + r.lo + '~' + r.hi + '（' + r.from.slice(5) + ' 至 ' + r.to.slice(5) + '）')
         : esc(r.c + ' · 上市 ' + Math.max(1, Math.round((r.months || 0) / 12)) + ' 年 · 前复权前高 ' + r.hi);
+      const pct = Number(r.pct);
+      const pctText = isFinite(pct) ? '当日 ' + (pct >= 0 ? '+' : '') + pct.toFixed(2) + '%' : '当日 —';
       const right = tab === 'flat'
-        ? '量比 ' + r.vol + ' · 振幅 ' + r.amp + '% · 市值 ' + r.mv + ' 亿'
-        : '市值 ' + r.mv + ' 亿 · 今日 ' + (r.pct >= 0 ? '+' : '') + r.pct + '%';
+        ? pctText + ' · 量比 ' + r.vol + ' · 振幅 ' + r.amp + '% · 市值 ' + r.mv + ' 亿'
+        : pctText + ' · 市值 ' + r.mv + ' 亿';
       return '<li class="ss-row"><span class="ss-idx">' + (i + 1) + '</span>' +
         '<span class="ss-main"><b>' + esc(r.n) + '</b><i>' + left + '</i></span>' +
         '<span class="ss-num"><b>+' + Number(r.brk).toFixed(2) + '%</b><i>' + esc(right) + '</i></span></li>';
     }).join('');
     return tabsBlock +
       '<p class="sheet-copy" style="margin:2px 0 10px">' + esc(note) + '</p>' +
+      '<p class="sheet-copy" style="margin:0 0 8px;color:var(--dim);font-size:11.5px">右侧大数字「+x%」是突破幅度（高于前高/箱顶），小字「当日 ±x%」是当天涨跌幅，两者不是同一个数。</p>' +
       '<p class="sheet-copy" style="margin:0 0 8px">当日命中 <b>' + (pack.total || rows.length) + '</b> 只 · 扫描 ' +
       ((B.pool || {}).scanned || '—') + ' 只（已剔除 ST/退市/北交所/市值 15 亿以下或 1500 亿以上）</p>' +
       '<ul class="ss-list">' + (body || '<li class="ss-row"><span class="ss-main">当日无命中</span></li>') + '</ul>' +
@@ -2672,6 +2681,7 @@
         UI.openSheet('横盘突破 · 口径说明',
           '<p class="sheet-copy">两栏口径：<b>突破横盘</b>——在最近 60/90/120/180 个交易日里，取满足「箱体振幅≤35% 且首尾收盘差≤15%」的最长窗口作为箱体（最短 60 个交易日，约 3 个月），当日收盘高于箱体上沿 ≥1%、且成交量 ≥ 箱体期均量 1.5 倍，才算放量突破；<b>创历史新高</b>——当日收盘高于上市以来（不含本月）前复权月线最高价，上市满 12 个月才参与。</p>' +
           '<p class="sheet-copy" style="margin-top:10px">价格均为腾讯前复权，跨除权日可直接比较，但不等于当时成交价。剔除 ST/*ST、退市整理、北交所、停牌，以及流通市值 15 亿以下或 1500 亿以上。要求首尾收盘差≤15% 是为了不把「一路阴跌」当成横盘。</p>' +
+          '<p class="sheet-copy" style="margin-top:10px">注意区分两个百分比：「新高 +x% / 破箱 +x%」是收盘价高于前高或箱体上沿的<b>突破幅度</b>，不是当天涨幅；每行下方的「当日 ±x%」才是该股<b>当天涨跌幅</b>。排名按突破幅度从大到小。</p>' +
           '<p class="sheet-copy" style="margin-top:10px;color:var(--dim);font-size:12px">全市场扫描每天收盘后跑一次，只有当日快照；形态命中不代表后续一定上涨，收盘跌回箱体即形态失效。</p>' +
           '<div class="sheet-actions"><button class="btn ghost" type="button" data-close-sheet>知道了</button></div>');
         return;
