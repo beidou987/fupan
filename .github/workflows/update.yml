@@ -90,6 +90,12 @@ jobs:
         continue-on-error: true
         run: python scripts/track_update.py
 
+      # 两市成交额：上证指数+深证综指日成交额，近一年；失败不阻断主数据
+      - name: 两市成交额（近一年）
+        if: github.event_name != 'push'
+        continue-on-error: true
+        run: python scripts/fetch_turnover.py
+
       - name: 校验全模块日期一致性
         if: github.event_name != 'push'
         run: python scripts/validate_snapshot.py
@@ -101,6 +107,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add app/data.js app/data.json app/data-track.js app/data-track.json \
                   app/data-insight.js app/data-insight.json \
+                  app/data-turnover.js app/data-turnover.json \
                   app/data-backtest.js app/data-backtest.json data/raw
           if git diff --staged --quiet; then
             echo "数据无变化，跳过提交"
