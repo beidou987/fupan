@@ -507,6 +507,25 @@
   .tn-ma i{width:8px;height:2px;border-radius:2px;opacity:.35}
   .tn-ma.is-on{color:var(--text)}
   .tn-ma.is-on i{opacity:1}
+  .tn-ma em{font-style:normal;font-size:9.5px;margin-left:1px;font-variant-numeric:tabular-nums}
+  .tn-ma em.up{color:#ff9a9a}
+  .tn-ma em.down{color:#6fd3b6}
+  .tn-verdict{display:flex;align-items:baseline;gap:8px;margin-top:10px;flex-wrap:wrap}
+  .tn-verdict b{font-size:13px}
+  .tn-verdict b.cold{color:#64d2ff}
+  .tn-verdict b.mid{color:#cfd6ea}
+  .tn-verdict b.warm{color:#ffd166}
+  .tn-verdict b.hot{color:#ff8a6a}
+  .tn-verdict span{font-size:10.5px;color:var(--dim)}
+  .tn-panel{margin-top:10px;padding:10px;border-radius:12px;background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.06)}
+  .tn-track{position:relative;height:8px;border-radius:99px;background:linear-gradient(90deg,#34456a,#566a9b 35%,#8a7bd8 65%,#ff8a6a)}
+  .tn-track em{position:absolute;top:-4px;width:2px;height:16px;background:#fff;border-radius:2px;box-shadow:0 0 0 2px rgba(15,18,38,.85)}
+  .tn-scale{display:flex;justify-content:space-between;margin-top:5px;font-size:9px;color:var(--dim)}
+  .tn-scale span:nth-child(3){color:#cfc6ff}
+  .tn-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:6px}
+  .tn-cell{padding:6px 8px;border-radius:9px;background:rgba(255,255,255,.04)}
+  .tn-cell i{display:block;font-style:normal;font-size:9.5px;color:var(--dim)}
+  .tn-cell b{display:block;margin-top:2px;font-size:11.5px;font-variant-numeric:tabular-nums}
   .tn-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}
   .tn-stat{padding:7px 9px;border-radius:10px;background:rgba(255,255,255,.04)}
   .tn-stat i{display:block;font-style:normal;font-size:9.5px;color:var(--dim)}
@@ -3329,6 +3348,38 @@
       var sel = all[pick], last = all[all.length - 1], prev = all.length > 1 ? all[all.length - 2] : null;
       var chg = prev ? (last.amt / prev.amt - 1) * 100 : null;
       var amts = all.map(function (r) { return r.amt; });
+      var sorted = amts.slice().sort(function (a, b) { return a - b; });
+      var quant = function (p) {
+        var idx = (sorted.length - 1) * p, lo = Math.floor(idx), hi = Math.ceil(idx);
+        return sorted[lo] + (sorted[hi] - sorted[lo]) * (idx - lo);
+      };
+      var q25 = quant(0.25), q50 = quant(0.5), q75 = quant(0.75);
+      var rankNow = 0;
+      for (var ri = 0; ri < amts.length; ri++) { if (amts[ri] < last.amt) rankNow++; }
+      rankNow = amts.length ? rankNow / amts.length * 100 : 0;
+      var ma5v = tnAvgNum(amts, 5), ma10v = tnAvgNum(amts, 10), ma20v = tnAvgNum(amts, 20), ma60v = tnAvgNum(amts, 60);
+      var ratio520 = ma20v ? ma5v / ma20v : 1;
+      var upA = [], dnA = [];
+      all.slice(-20).forEach(function (r) {
+        if (r.chg > 0) upA.push(r.amt); else if (r.chg < 0) dnA.push(r.amt);
+      });
+      var tnMean = function (arr) { var t = 0; for (var i = 0; i < arr.length; i++) t += arr[i]; return arr.length ? t / arr.length : 0; };
+      var udr = upA.length && dnA.length ? tnMean(upA) / tnMean(dnA) : null;
+      var streak = 0, sdir = 0;
+      for (var si = all.length - 1; si > 0; si--) {
+        var sd = all[si].amt > all[si - 1].amt ? 1 : (all[si].amt < all[si - 1].amt ? -1 : 0);
+        if (!sdir) { sdir = sd; streak = 1; }
+        else if (sd === sdir) { streak++; }
+        else break;
+      }
+      var score = rankNow >= 70 ? 2 : (rankNow >= 40 ? 1 : (rankNow < 20 ? -1 : 0));
+      score += ratio520 > 1.05 ? 1 : (ratio520 < 0.95 ? -1 : 0);
+      if (udr != null) score += udr > 1.05 ? 1 : (udr < 0.95 ? -1 : 0);
+      var vlabel = score >= 3 ? '量能活跃' : (score >= 1 ? '量能偏暖' : (score >= -1 ? '量能中性' : '量能偏冷'));
+      var vcls = score >= 3 ? 'hot' : (score >= 1 ? 'warm' : (score >= -1 ? 'mid' : 'cold'));
+      var midDiff = q50 ? (last.amt / q50 - 1) * 100 : 0;
+      var arrTxt = ma5v > ma10v && ma10v > ma20v && ma20v > ma60v ? '多头' : (ma5v < ma10v && ma10v < ma20v && ma20v < ma60v ? '空头' : '纠缠');
+      var maVals = { 5: ma5v, 10: ma10v, 20: ma20v, 60: ma60v };
       var segs = [['week', '周'], ['month', '月'], ['year', '年']].map(function (s) {
         return '<button type="button" data-tn-range="' + s[0] + '" class="' + (range === s[0] ? 'is-on' : '') + '">' + s[1] + '</button>';
       }).join('');
@@ -3337,11 +3388,27 @@
       }).join('');
       var maChips = [[5, '#ffd166'], [10, '#79b8ff'], [20, '#c3a6ff'], [60, '#ff9a6b']].map(function (m) {
         var on = (state.tnMa || [5, 10, 20, 60]).indexOf(m[0]) >= 0;
-        return '<button type="button" class="tn-ma' + (on ? ' is-on' : '') + '" data-tn-ma="' + m[0] + '"><i style="background:' + m[1] + '"></i>MA' + m[0] + '</button>';
+        var dv = last.amt / maVals[m[0]] - 1;
+        return '<button type="button" class="tn-ma' + (on ? ' is-on' : '') + '" data-tn-ma="' + m[0] + '"><i style="background:' + m[1] + '"></i>MA' + m[0] +
+          '<em class="' + (dv >= 0 ? 'up' : 'down') + '">' + (dv >= 0 ? '+' : '') + (dv * 100).toFixed(1) + '%</em></button>';
       }).join('');
+      var pin = Math.min(98, Math.max(2, rankNow));
+      var cells = [
+        ['25% 分位', tnFmt(q25) + ' 万亿'],
+        ['一年中位', tnFmt(q50) + ' 万亿'],
+        ['75% 分位', tnFmt(q75) + ' 万亿'],
+        ['5/20 量比', ratio520.toFixed(2)],
+        [sdir > 0 ? '连续放量' : (sdir < 0 ? '连续缩量' : '量能变化'), sdir ? streak + ' 日' : '—'],
+        ['涨跌放量比', udr == null ? '—' : udr.toFixed(2)]
+      ].map(function (c) { return '<div class="tn-cell"><i>' + c[0] + '</i><b>' + c[1] + '</b></div>'; }).join('');
+      var panel = '<div class="tn-panel"><div class="tn-ruler"><div class="tn-track"><em style="left:' + pin.toFixed(1) + '%"></em></div>' +
+        '<div class="tn-scale"><span>0</span><span>25%</span><span>中位</span><span>75%</span><span>100%</span></div></div>' +
+        '<div class="tn-grid">' + cells + '</div></div>';
+      var verdict = '<div class="tn-verdict"><b class="' + vcls + '">' + vlabel + '</b><span>一年 ' + rankNow.toFixed(0) + '% 分位 · 较中位 ' + (midDiff >= 0 ? '+' : '') + midDiff.toFixed(0) + '%</span></div>';
       var note = '两市 = 沪市（上证指数成交额）+ 深市（深证综指成交额），单位亿元，不含北交所；当日 15:05 前未收盘不计入。' +
-        '虚线为 MA5/10/20/60 日均额（按全部可得历史计算），点下方标签可开关；' +
-        '年视图的“放量/缩量”是成交额高于/低于 20 日均额 25% 的最近一日。点曲线可查看单日。';
+        '量能分位＝当前成交额在近一年日成交额中的百分位；5/20 量比＝5 日均量÷20 日均量；' +
+        '涨跌放量比＝近 20 个交易日上涨日平均成交额÷下跌日平均成交额；均线为成交额均线（非价格均线），现量偏离见上方标签，排列当前为' + arrTxt + '。' +
+        '年视图的“放量/缩量”是成交额高于/低于 20 日均额 25% 的最近一日；点曲线可查看单日。仅供研究参考，不构成买卖建议。';
       return head + '<div class="tn-card">' +
         '<div class="tn-head"><div class="tn-title"><b>两市成交额</b><i>' + D.asOf + ' · 沪 ' + last.sh.toFixed(1) + ' 亿 + 深 ' + last.sz.toFixed(1) + ' 亿</i></div>' +
         '<div class="tn-seg">' + segs + '</div></div>' +
@@ -3349,8 +3416,10 @@
         (chg == null || pick !== all.length - 1 ? '' : '<em class="' + (chg >= 0 ? 'up' : 'down') + '">' + (chg >= 0 ? '+' : '') + chg.toFixed(1) + '%</em><i>较前一交易日</i>') +
         '</div>' +
         '<div class="tn-date">' + sel.d + (pick === all.length - 1 ? ' · 最新' : ' · 已选中') + ' · 沪 ' + sel.sh.toFixed(1) + ' 亿 + 深 ' + sel.sz.toFixed(1) + ' 亿</div>' +
+        verdict +
         '<div class="tn-chart" data-tn-chart>' + tnSvg(all, start, rows, range, pick) + '</div>' +
         '<div class="tn-mas">' + maChips + '</div>' +
+        panel +
         '<div class="tn-stats">' + stats + '</div>' +
         '<p class="tn-note">' + note + '</p></div></div></div>';
     }
