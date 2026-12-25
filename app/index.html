@@ -485,6 +485,33 @@
   .tk-maintabs{display:flex;gap:6px;padding:8px 0 6px}
   .tk-maintabs button{min-height:30px;padding:0 14px;border-radius:999px;font-size:12px;color:var(--muted);background:rgba(255,255,255,.05);border:1px solid transparent}
   .tk-maintabs button[aria-selected="true"]{color:#fff;background:rgba(96,84,214,.28);border-color:rgba(140,130,255,.5);font-weight:600}
+  .tn-card{margin-top:6px;padding:14px 14px 12px;border-radius:16px;background:linear-gradient(180deg,rgba(31,35,60,.92),rgba(18,21,38,.92));border:1px solid rgba(255,255,255,.08)}
+  .tn-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+  .tn-title b{font-size:15px}
+  .tn-title i{display:block;margin-top:3px;font-style:normal;font-size:10.5px;color:var(--dim)}
+  .tn-seg{display:flex;gap:3px;padding:2px;border-radius:999px;background:rgba(255,255,255,.06);flex:none}
+  .tn-seg button{min-height:26px;padding:0 10px;border:0;border-radius:999px;background:transparent;color:var(--muted);font-size:11px}
+  .tn-seg button.is-on{background:rgba(96,84,214,.45);color:#fff;font-weight:600}
+  .tn-now{display:flex;align-items:baseline;gap:6px;margin-top:12px;flex-wrap:wrap}
+  .tn-now b{font-size:28px;line-height:1;font-variant-numeric:tabular-nums;letter-spacing:-.5px}
+  .tn-now span{font-size:12px;color:var(--muted)}
+  .tn-now em{font-style:normal;font-size:12px;font-weight:600}
+  .tn-now em.up{color:var(--up)}
+  .tn-now em.down{color:var(--down)}
+  .tn-now i{font-style:normal;font-size:10px;color:var(--dim)}
+  .tn-date{margin-top:3px;font-size:10.5px;color:var(--dim)}
+  .tn-chart{margin:4px -4px 0;cursor:crosshair}
+  .tn-chart svg{display:block;width:100%;height:auto;overflow:visible;touch-action:manipulation}
+  .tn-mas{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
+  .tn-ma{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;color:var(--dim);background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);border-radius:999px;padding:3px 8px}
+  .tn-ma i{width:8px;height:2px;border-radius:2px;opacity:.35}
+  .tn-ma.is-on{color:var(--text)}
+  .tn-ma.is-on i{opacity:1}
+  .tn-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}
+  .tn-stat{padding:7px 9px;border-radius:10px;background:rgba(255,255,255,.04)}
+  .tn-stat i{display:block;font-style:normal;font-size:9.5px;color:var(--dim)}
+  .tn-stat b{display:block;margin-top:2px;font-size:12.5px;font-variant-numeric:tabular-nums}
+  .tn-note{margin:10px 0 0;font-size:10.5px;line-height:1.6;color:var(--dim)}
   .tk-metric-tabs{display:flex;gap:6px;overflow-x:auto;padding:5px 0 1px;margin-top:2px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
   .tk-metric-tabs::-webkit-scrollbar{display:none}
   .tk-metric-tabs button{flex:none;min-height:28px;padding:0 12px;border-radius:999px;font-size:11px;color:var(--muted);background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);white-space:nowrap}
@@ -1333,6 +1360,7 @@
 <script src="codes.js"></script>
 <script src="data.js" onerror="document.documentElement.classList.add('is-data-missing')"></script>
 <script src="data-track.js"></script>
+<script src="data-turnover.js"></script>
 <script src="data-insight.js"></script>
 <script src="data-backtest.js"></script>
 <script>
@@ -3193,10 +3221,138 @@
     var BT_H = (T.breakout && T.breakout.horizons) || Array.apply(null, Array(31)).map(function (_, i) { return i; });
     var BT_SHOW = 3;
     function btTab(cur) {
-      var tabs = [['metric', '指标跟踪'], ['bt', '突破跟踪']];
+      var tabs = [['metric', '指标跟踪'], ['bt', '突破跟踪'], ['turnover', '交易额']];
       return '<div class="tk-maintabs">' + tabs.map(function (t) {
         return '<button type="button" data-tk-tab="' + t[0] + '" aria-selected="' + (cur === t[0]) + '">' + t[1] + '</button>';
       }).join('') + '</div>';
+    }
+    /* ---------------- 两市成交额（近一年） ---------------- */
+    var TN_RANGE = { week: 5, month: 22, year: 250 };
+    function tnFmt(v) { return (v / 10000).toFixed(2); }
+    function tnAvgNum(a, n) {
+      var s = a.slice(-n), t = 0;
+      for (var i = 0; i < s.length; i++) t += s[i];
+      return s.length ? t / s.length : 0;
+    }
+    function tnMa(all, n) {
+      var out = [], sum = 0;
+      for (var i = 0; i < all.length; i++) {
+        sum += all[i].amt;
+        if (i >= n) sum -= all[i - n].amt;
+        out.push(i >= n - 1 ? sum / n : null);
+      }
+      return out;
+    }
+    function tnSvg(all, start, rows, range, pick) {
+      var W = 360, H = 208, L = 34, R = 12, T = 20, B = 28;
+      var pw = W - L - R, ph = H - T - B;
+      var vals = rows.map(function (r) { return r.amt; });
+      var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
+      var pad = (hi - lo) * 0.18 || 100;
+      lo = Math.max(0, lo - pad); hi += pad;
+      function X(i) { return L + (rows.length <= 1 ? pw / 2 : pw * i / (rows.length - 1)); }
+      function Y(v) { return T + ph * (1 - (v - lo) / (hi - lo)); }
+      var g = '';
+      [hi, (hi + lo) / 2, lo].forEach(function (v) {
+        var yy = Y(v).toFixed(1);
+        g += '<line x1="' + L + '" y1="' + yy + '" x2="' + (W - R) + '" y2="' + yy + '" stroke="rgba(255,255,255,.08)" stroke-dasharray="2 4"/>' +
+          '<text x="' + (L - 6) + '" y="' + (Number(yy) + 3).toFixed(1) + '" fill="rgba(255,255,255,.4)" font-size="9" text-anchor="end">' + tnFmt(v) + '</text>';
+      });
+      var pts = rows.map(function (r, i) { return X(i).toFixed(1) + ',' + Y(r.amt).toFixed(1); });
+      var line = 'M' + pts.join('L');
+      var area = line + 'L' + X(rows.length - 1).toFixed(1) + ',' + (T + ph) + 'L' + X(0).toFixed(1) + ',' + (T + ph) + 'Z';
+      var MAS = [[5, '#ffd166'], [10, '#79b8ff'], [20, '#c3a6ff'], [60, '#ff9a6b']];
+      var maOn = state.tnMa || [5, 10, 20, 60];
+      var maPaths = MAS.filter(function (m) { return maOn.indexOf(m[0]) >= 0; }).map(function (m) {
+        var arr = tnMa(all, m[0]);
+        var pts = [];
+        rows.forEach(function (r, i) {
+          var v = arr[start + i];
+          if (v != null) pts.push(X(i).toFixed(1) + ',' + Y(v).toFixed(1));
+        });
+        return pts.length > 1 ? '<path d="M' + pts.join('L') + '" fill="none" stroke="' + m[1] + '" stroke-width="1" stroke-dasharray="4 3" opacity=".85"/>' : '';
+      }).join('');
+      var ma20 = tnMa(all, 20);
+      var marks = '';
+      if (range === 'year') {
+        var vi = -1, si = -1;
+        for (var k = rows.length - 1; k >= Math.max(0, rows.length - 60); k--) {
+          var m = ma20[start + k];
+          if (!m) continue;
+          var ratio = rows[k].amt / m;
+          if (vi < 0 && ratio >= 1.25) vi = k;
+          if (si < 0 && ratio <= 0.75) si = k;
+        }
+        var mark = function (i, label, color, dy) {
+          if (i < 0) return '';
+          var x = X(i), y = Y(rows[i].amt), right = x < W - 46;
+          return '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="3.2" fill="' + color + '"/>' +
+            '<text x="' + (right ? x + 6 : x - 6).toFixed(1) + '" y="' + (y + dy).toFixed(1) + '" fill="' + color + '" font-size="9" text-anchor="' + (right ? 'start' : 'end') + '">' + label + '</text>';
+        };
+        marks = mark(vi, '放量', '#ff7a7a', -5) + mark(si, '缩量', '#64d2ff', 11);
+      }
+      var lastX = X(rows.length - 1), lastY = Y(rows[rows.length - 1].amt);
+      var dots = '<circle cx="' + lastX.toFixed(1) + '" cy="' + lastY.toFixed(1) + '" r="3.6" fill="#0f1226" stroke="#5fe3b0" stroke-width="2"/>';
+      if (pick >= start && pick <= start + rows.length - 1 && pick !== start + rows.length - 1) {
+        var px = X(pick - start), py = Y(all[pick].amt);
+        dots += '<line x1="' + px.toFixed(1) + '" y1="' + T + '" x2="' + px.toFixed(1) + '" y2="' + (T + ph) + '" stroke="rgba(255,255,255,.25)" stroke-dasharray="2 3"/>' +
+          '<circle cx="' + px.toFixed(1) + '" cy="' + py.toFixed(1) + '" r="3.2" fill="#fff"/>';
+      }
+      var ticks = [0, Math.round((rows.length - 1) / 3), Math.round((rows.length - 1) * 2 / 3), rows.length - 1];
+      var xt = ticks.map(function (i, k) {
+        var anchor = k === 0 ? 'start' : (k === ticks.length - 1 ? 'end' : 'middle');
+        return '<text x="' + X(i).toFixed(1) + '" y="' + (H - 8) + '" fill="rgba(255,255,255,.45)" font-size="9" text-anchor="' + anchor + '">' + rows[i].d.slice(5) + '</text>';
+      }).join('');
+      return '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="两市成交额曲线">' +
+        '<defs><linearGradient id="tnGrad" x1="0" y1="0" x2="0" y2="1">' +
+        '<stop offset="0" stop-color="#5fe3b0" stop-opacity=".28"/><stop offset="1" stop-color="#5fe3b0" stop-opacity="0"/></linearGradient></defs>' +
+        g + '<path d="' + area + '" fill="url(#tnGrad)"/>' +
+        '<path d="' + line + '" fill="none" stroke="#5fe3b0" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/>' +
+        maPaths + marks + dots + xt +
+        '<text x="' + L + '" y="12" fill="rgba(255,255,255,.5)" font-size="9">' +
+        (range === 'year' ? '近一年' : range === 'month' ? '近一月' : '近一周') + ' · 单位万亿</text>' +
+        '</svg>';
+    }
+    function turnoverView() {
+      var D = window.TURNOVER_DATA;
+      var head = '<div class="tk-wrap">' + btTab('turnover') + '<div class="tk-body">';
+      if (!D || !D.days || D.days.length < 5) {
+        return head + '<p class="sheet-copy" style="margin-top:8px">交易额数据还没生成；自动更新完成后即可查看近一年两市成交额。</p></div></div>';
+      }
+      var all = D.days;
+      var range = state.tnRange || store.get('tkTurnRange') || 'year';
+      if (!TN_RANGE[range]) range = 'year';
+      var n = Math.min(TN_RANGE[range], all.length);
+      var start = all.length - n;
+      var rows = all.slice(start);
+      var pick = (state.tnPick != null && state.tnPick >= start && state.tnPick < all.length) ? state.tnPick : all.length - 1;
+      var sel = all[pick], last = all[all.length - 1], prev = all.length > 1 ? all[all.length - 2] : null;
+      var chg = prev ? (last.amt / prev.amt - 1) * 100 : null;
+      var amts = all.map(function (r) { return r.amt; });
+      var segs = [['week', '周'], ['month', '月'], ['year', '年']].map(function (s) {
+        return '<button type="button" data-tn-range="' + s[0] + '" class="' + (range === s[0] ? 'is-on' : '') + '">' + s[1] + '</button>';
+      }).join('');
+      var stats = [['近一周均值', 5], ['近一月均值', 22], ['近一年均值', 250]].map(function (s) {
+        return '<div class="tn-stat"><i>' + s[0] + '</i><b>' + tnFmt(tnAvgNum(amts, s[1])) + ' 万亿</b></div>';
+      }).join('');
+      var maChips = [[5, '#ffd166'], [10, '#79b8ff'], [20, '#c3a6ff'], [60, '#ff9a6b']].map(function (m) {
+        var on = (state.tnMa || [5, 10, 20, 60]).indexOf(m[0]) >= 0;
+        return '<button type="button" class="tn-ma' + (on ? ' is-on' : '') + '" data-tn-ma="' + m[0] + '"><i style="background:' + m[1] + '"></i>MA' + m[0] + '</button>';
+      }).join('');
+      var note = '两市 = 沪市（上证指数成交额）+ 深市（深证综指成交额），单位亿元，不含北交所；当日 15:05 前未收盘不计入。' +
+        '虚线为 MA5/10/20/60 日均额（按全部可得历史计算），点下方标签可开关；' +
+        '年视图的“放量/缩量”是成交额高于/低于 20 日均额 25% 的最近一日。点曲线可查看单日。';
+      return head + '<div class="tn-card">' +
+        '<div class="tn-head"><div class="tn-title"><b>两市成交额</b><i>' + D.asOf + ' · 沪 ' + last.sh.toFixed(1) + ' 亿 + 深 ' + last.sz.toFixed(1) + ' 亿</i></div>' +
+        '<div class="tn-seg">' + segs + '</div></div>' +
+        '<div class="tn-now"><b>' + tnFmt(sel.amt) + '</b><span>万亿</span>' +
+        (chg == null || pick !== all.length - 1 ? '' : '<em class="' + (chg >= 0 ? 'up' : 'down') + '">' + (chg >= 0 ? '+' : '') + chg.toFixed(1) + '%</em><i>较前一交易日</i>') +
+        '</div>' +
+        '<div class="tn-date">' + sel.d + (pick === all.length - 1 ? ' · 最新' : ' · 已选中') + ' · 沪 ' + sel.sh.toFixed(1) + ' 亿 + 深 ' + sel.sz.toFixed(1) + ' 亿</div>' +
+        '<div class="tn-chart" data-tn-chart>' + tnSvg(all, start, rows, range, pick) + '</div>' +
+        '<div class="tn-mas">' + maChips + '</div>' +
+        '<div class="tn-stats">' + stats + '</div>' +
+        '<p class="tn-note">' + note + '</p></div></div></div>';
     }
     function btSearchHtml(sub) {
       if (sub !== 'flat' && sub !== 'high') return '';
@@ -3657,6 +3813,7 @@
     function render() {
       if ((state.tab || 'metric') === 'backtest') { state.tab = 'bt'; state.sub = 'backtest'; }
       if ((state.tab || 'metric') === 'bt') return btView();
+      if (state.tab === 'turnover') return turnoverView();
       var day = currentDay();
       var LOCK = !!(window.FUPAN_ACCESS && window.FUPAN_ACCESS.locked);
       if (LOCK && day !== 'INSIGHT') {
@@ -3690,6 +3847,38 @@
       box.addEventListener('click', function (e) {
         var tabBtn = e.target.closest('[data-tk-tab]');
         if (tabBtn) { state.tab = tabBtn.dataset.tkTab; state.btAll = false; store.set({ tkTab: state.tab }); paint(); return; }
+        var tnRangeBtn = e.target.closest('[data-tn-range]');
+        if (tnRangeBtn) {
+          state.tnRange = tnRangeBtn.dataset.tnRange;
+          state.tnPick = null;
+          store.set({ tkTurnRange: state.tnRange });
+          paint();
+          return;
+        }
+        var tnChart = e.target.closest('[data-tn-chart]');
+        if (tnChart) {
+          var tAll = (window.TURNOVER_DATA && window.TURNOVER_DATA.days) || [];
+          var tnR = state.tnRange || 'year';
+          var tnN = Math.min(TN_RANGE[tnR] || 250, tAll.length);
+          if (tnN > 1) {
+            var rect = tnChart.getBoundingClientRect();
+            var ratio = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+            var idx = Math.round((ratio * 360 - 34) / (360 - 34 - 12) * (tnN - 1));
+            state.tnPick = (tAll.length - tnN) + Math.min(tnN - 1, Math.max(0, idx));
+            paint();
+          }
+          return;
+        }
+        var maBtn = e.target.closest('[data-tn-ma]');
+        if (maBtn) {
+          var mv = Number(maBtn.dataset.tnMa);
+          var on = (state.tnMa || [5, 10, 20, 60]).slice();
+          var mi = on.indexOf(mv);
+          if (mi >= 0) on.splice(mi, 1); else on.push(mv);
+          state.tnMa = on;
+          paint();
+          return;
+        }
         var metricBtn = e.target.closest('[data-tk-metric]');
         if (metricBtn) { state.metric = metricBtn.dataset.tkMetric; store.set({ tkMetric: state.metric }); paint(); return; }
         var qClear = e.target.closest('[data-tk-q-clear]');
