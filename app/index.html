@@ -3372,11 +3372,8 @@
         else if (sd === sdir) { streak++; }
         else break;
       }
-      var score = rankNow >= 70 ? 2 : (rankNow >= 40 ? 1 : (rankNow < 20 ? -1 : 0));
-      score += ratio520 > 1.05 ? 1 : (ratio520 < 0.95 ? -1 : 0);
-      if (udr != null) score += udr > 1.05 ? 1 : (udr < 0.95 ? -1 : 0);
-      var vlabel = score >= 3 ? '量能活跃' : (score >= 1 ? '量能偏暖' : (score >= -1 ? '量能中性' : '量能偏冷'));
-      var vcls = score >= 3 ? 'hot' : (score >= 1 ? 'warm' : (score >= -1 ? 'mid' : 'cold'));
+      var vlabel = rankNow >= 85 ? '量能活跃' : (rankNow >= 70 ? '量能偏暖' : (rankNow >= 40 ? '量能中性' : (rankNow >= 20 ? '量能偏淡' : '量能偏冷')));
+      var vcls = rankNow >= 70 ? 'hot' : (rankNow >= 40 ? 'mid' : (rankNow >= 20 ? 'warm' : 'cold'));
       var midDiff = q50 ? (last.amt / q50 - 1) * 100 : 0;
       var arrTxt = ma5v > ma10v && ma10v > ma20v && ma20v > ma60v ? '多头' : (ma5v < ma10v && ma10v < ma20v && ma20v < ma60v ? '空头' : '纠缠');
       var maVals = { 5: ma5v, 10: ma10v, 20: ma20v, 60: ma60v };
