@@ -3419,6 +3419,7 @@
       var crossLegend = '<div class="tn-cross"><b>交叉</b>' + TN_PAIRS.map(function (p) {
         return '<span class="tn-cp"><i style="background:' + p[2] + '"></i>' + p[0] + '×' + p[1] + '</span>';
       }).join('') + '<em>▲ 金叉 ▼ 死叉</em></div>';
+      var pin = Math.min(98, Math.max(2, rankNow));
       var cells = [
         ['25% 分位', tnFmt(q25) + ' 万亿'],
         ['一年中位', tnFmt(q50) + ' 万亿'],
