@@ -55,10 +55,32 @@ def fetch_kline(secid):
         if len(parts) < 7:
             continue
         try:
-            out[parts[0]] = float(parts[6])
+            out[parts[0]] = {"amt": float(parts[6]), "close": float(parts[2])}
         except ValueError:
             continue
     return out
+
+
+SNAP = "https://push2.eastmoney.com/api/qt/stock/get"
+
+
+def fetch_snap(secid):
+    """收盘后单日快照：成交额(元)、收盘、昨收。K 线接口抽风时用于补当天。"""
+    p = {"secid": secid, "fields": "f43,f48,f60", "ut": "fa5fd1943c7b386f172d6893dbfba10b"}
+    last = None
+    for attempt in range(3):
+        try:
+            r = requests.get(SNAP, params=p, headers=H, timeout=20)
+            r.raise_for_status()
+            d = r.json().get("data") or {}
+            if d.get("f48") and d.get("f43") and d.get("f60"):
+                return {"amt": float(d["f48"]), "close": float(d["f43"]), "prev": float(d["f60"])}
+            raise ValueError("snapshot missing")
+        except Exception as exc:  # noqa: BLE001
+            last = exc
+            if attempt < 2:
+                time.sleep(2 + attempt * 2)
+    raise last
 
 
 def beijing_now():
@@ -73,11 +95,22 @@ def build():
     today = now.strftime("%Y-%m-%d")
     if days and days[-1] == today and now.hour * 60 + now.minute < 15 * 60 + 5:
         days = days[:-1]
-    days = days[-KEEP_DAYS:]
+    if (days and days[-1] != today and now.hour * 60 + now.minute >= 15 * 60 + 5):
+        try:
+            s_sh, s_sz = fetch_snap(IDX[0][0]), fetch_snap(IDX[1][0])
+            sh[today], sz[today] = s_sh, s_sz
+            days.append(today)
+        except Exception:  # noqa: BLE001
+            pass
     rows = []
+    prev_close = None
     for d in days:
-        s, z = sh[d] / 1e8, sz[d] / 1e8
-        rows.append({"d": d, "sh": round(s, 1), "sz": round(z, 1), "amt": round(s + z, 1)})
+        s, z = sh[d]["amt"] / 1e8, sz[d]["amt"] / 1e8
+        close = sh[d]["close"]
+        chg = round((close / prev_close - 1) * 100, 2) if prev_close else None
+        rows.append({"d": d, "sh": round(s, 1), "sz": round(z, 1), "amt": round(s + z, 1), "chg": chg})
+        prev_close = close
+    rows = rows[-KEEP_DAYS:]
     return {"updated": now.isoformat(timespec="seconds"), "unit": "亿元",
             "source": "东方财富 上证指数(1.000001)+深证综指(0.399106) 日成交额",
             "asOf": rows[-1]["d"] if rows else None,
