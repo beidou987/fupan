@@ -536,6 +536,8 @@
   .tn-cross b{font-weight:600;color:var(--muted)}
   .tn-cp{display:inline-flex;align-items:center;gap:3px}
   .tn-cp i{width:5px;height:5px;border-radius:50%}
+  .tn-cp.up{color:#ff7a7a}
+  .tn-cp.down{color:#3ddc97}
   .tn-cross em{font-style:normal;margin-left:auto;color:var(--dim)}
   .tk-metric-tabs{display:flex;gap:6px;overflow-x:auto;padding:5px 0 1px;margin-top:2px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
   .tk-metric-tabs::-webkit-scrollbar{display:none}
@@ -3309,14 +3311,21 @@
           if (a0 <= b0 && a1 > b1) cs.push([ci, 1]);
           else if (a0 >= b0 && a1 < b1) cs.push([ci, -1]);
         }
-        return cs.slice(-3).map(function (c) {
+        var recent = cs.slice(-3);
+        return recent.map(function (c, k) {
           var x = X(c[0] - start) + (pi - 2.5) * 1.1;
           var y = Y((A[c[0]] + B[c[0]]) / 2);
           var up = c[1] > 0;
-          return '<polygon points="' + x.toFixed(1) + ',' + (up ? y - 4 : y + 4).toFixed(1) + ' ' +
+          var col = up ? '#ff6b6b' : '#35d39a';
+          var mark = '<polygon points="' + x.toFixed(1) + ',' + (up ? y - 4 : y + 4).toFixed(1) + ' ' +
             (x - 3).toFixed(1) + ',' + (up ? y + 1 : y - 1).toFixed(1) + ' ' +
-            (x + 3).toFixed(1) + ',' + (up ? y + 1 : y - 1).toFixed(1) + '" fill="' + p[2] + '" opacity=".92"><title>' +
+            (x + 3).toFixed(1) + ',' + (up ? y + 1 : y - 1).toFixed(1) + '" fill="' + col + '" opacity=".95"><title>' +
             p[0] + '×' + p[1] + (up ? ' 金叉 ' : ' 死叉 ') + all[c[0]].d + '</title></polygon>';
+          if (k === recent.length - 1) {
+            var ty = Math.max(T + 8, Math.min(T + ph - 3, up ? y - 8 : y + 12));
+            mark += '<text x="' + x.toFixed(1) + '" y="' + ty.toFixed(1) + '" fill="' + col + '" font-size="8" text-anchor="middle">' + (up ? '金' : '死') + '</text>';
+          }
+          return mark;
         }).join('');
       }).join('');
       var marks = '';
@@ -3416,9 +3425,9 @@
         return '<button type="button" class="tn-ma' + (on ? ' is-on' : '') + '" data-tn-ma="' + m[0] + '"><i style="background:' + m[1] + '"></i>MA' + m[0] +
           '<em class="' + (dv >= 0 ? 'up' : 'down') + '">' + (dv >= 0 ? '+' : '') + (dv * 100).toFixed(1) + '%</em></button>';
       }).join('');
-      var crossLegend = '<div class="tn-cross"><b>交叉</b>' + TN_PAIRS.map(function (p) {
-        return '<span class="tn-cp"><i style="background:' + p[2] + '"></i>' + p[0] + '×' + p[1] + '</span>';
-      }).join('') + '<em>▲ 金叉 ▼ 死叉</em></div>';
+      var crossLegend = '<div class="tn-cross"><b>交叉</b>' +
+        '<span class="tn-cp up">▲ 金叉</span><span class="tn-cp down">▼ 死叉</span>' +
+        '<em>组合 5×10 · 5×20 · 10×20 · 5×60 · 10×60 · 20×60</em></div>';
       var pin = Math.min(98, Math.max(2, rankNow));
       var cells = [
         ['25% 分位', tnFmt(q25) + ' 万亿'],
@@ -3436,7 +3445,7 @@
         '量能分位＝当前成交额在近一年日成交额中的百分位；5/20 量比＝5 日均量÷20 日均量；' +
         '涨跌放量比＝近 20 个交易日上涨日平均成交额÷下跌日平均成交额；均线为成交额均线（非价格均线），现量偏离见上方标签，排列当前为' + arrTxt + '。' +
         '年视图的“放量/缩量”是成交额高于/低于 20 日均额 25% 的最近一日；点曲线可查看单日。' +
-        '金叉/死叉覆盖所有可见均线组合（5×10、5×20、10×20、5×60、10×60、20×60）：▲金叉、▼死叉，颜色对应均线对；每对只标最近 3 次，悬停/点按可看日期。仅供研究参考，不构成买卖建议。';
+        '金叉/死叉覆盖所有可见均线组合（5×10、5×20、10×20、5×60、10×60、20×60）：红▲金叉、绿▼死叉，每对只标最近 3 次，最新一次标“金/死”，悬停/点按可看组合与日期。仅供研究参考，不构成买卖建议。';
       return head + '<div class="tn-card">' +
         '<div class="tn-head"><div class="tn-title"><b>两市成交额</b><i>' + D.asOf + ' · 沪 ' + last.sh.toFixed(1) + ' 亿 + 深 ' + last.sz.toFixed(1) + ' 亿</i></div>' +
         '<div class="tn-seg">' + segs + '</div></div>' +
