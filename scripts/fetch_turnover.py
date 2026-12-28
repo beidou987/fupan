@@ -83,23 +83,81 @@ def fetch_snap(secid):
     raise last
 
 
+def fetch_tencent():
+    """腾讯指数快照：f37 成交额(万元)、f3 收盘、f4 昨收。东财全系不可达时兜底。"""
+    r = requests.get("https://qt.gtimg.cn/q=sh000001,sz399106", timeout=25)
+    r.raise_for_status()
+    r.encoding = "gbk"
+    out = {}
+    for line in r.text.strip().split(";"):
+        line = line.strip()
+        if not line:
+            continue
+        head, _, payload = line.partition("=")
+        f = payload.strip('"').split("~")
+        if len(f) < 38:
+            continue
+        key = "sh" if "sh000001" in head else ("sz" if "sz399106" in head else "")
+        if key:
+            out[key] = {"amt": float(f[37]) * 1e4, "close": float(f[3]), "prev": float(f[4])}
+    if "sh" not in out or "sz" not in out:
+        raise ValueError("腾讯快照缺失")
+    return out
+
+
+def today_snap():
+    """当日快照：优先东财，东财不可达时回退腾讯。"""
+    try:
+        return {"sh": fetch_snap(IDX[0][0]), "sz": fetch_snap(IDX[1][0]), "src": "东财快照"}
+    except Exception:  # noqa: BLE001
+        t = fetch_tencent()
+        return {"sh": t["sh"], "sz": t["sz"], "src": "腾讯快照"}
+
+
 def beijing_now():
     return dt.datetime.now(dt.timezone(dt.timedelta(hours=8)))
 
 
 def build():
-    sh = fetch_kline(IDX[0][0])
-    sz = fetch_kline(IDX[1][0])
-    days = sorted(set(sh) & set(sz))
     now = beijing_now()
     today = now.strftime("%Y-%m-%d")
-    if days and days[-1] == today and now.hour * 60 + now.minute < 15 * 60 + 5:
+    after_close = now.hour * 60 + now.minute >= 15 * 60 + 5
+    try:
+        sh = fetch_kline(IDX[0][0])
+        sz = fetch_kline(IDX[1][0])
+    except Exception as exc:  # noqa: BLE001
+        print("东财日K不可用（%s），改用本地序列 + 当日快照兜底" % exc)
+        sh = sz = None
+    if sh is None or sz is None:
+        # 修复：K 线接口整体不可达时不再直接退出（旧行为会让交易额停在旧日期），
+        # 保留本地已校验序列，只用当日快照补最新一个交易日。
+        path = os.path.join(APP, "data-turnover.json")
+        old = json.load(open(path, encoding="utf-8")) if os.path.exists(path) else {}
+        rows = list(old.get("days") or [])
+        if len(rows) < MIN_DAYS:
+            raise RuntimeError("本地序列不足 %d 天，无法兜底" % MIN_DAYS)
+        src = old.get("source") or "东方财富 上证指数+深证综指 日成交额"
+        if after_close and rows[-1]["d"] != today:
+            snap = today_snap()
+            s, z = snap["sh"]["amt"] / 1e8, snap["sz"]["amt"] / 1e8
+            chg = round((snap["sh"]["close"] / snap["sh"]["prev"] - 1) * 100, 2)
+            rows.append({"d": today, "sh": round(s, 1), "sz": round(z, 1),
+                         "amt": round(s + z, 1), "chg": chg})
+            src += "（当日：%s兜底）" % snap["src"]
+        rows = rows[-KEEP_DAYS:]
+        return {"updated": now.isoformat(timespec="seconds"), "unit": "亿元",
+                "source": src, "asOf": rows[-1]["d"], "days": rows}
+    days = sorted(set(sh) & set(sz))
+    if days and days[-1] == today and not after_close:
         days = days[:-1]
-    if (days and days[-1] != today and now.hour * 60 + now.minute >= 15 * 60 + 5):
+    src = "东方财富 上证指数(1.000001)+深证综指(0.399106) 日成交额"
+    if days and days[-1] != today and after_close:
         try:
-            s_sh, s_sz = fetch_snap(IDX[0][0]), fetch_snap(IDX[1][0])
-            sh[today], sz[today] = s_sh, s_sz
+            snap = today_snap()
+            sh[today], sz[today] = snap["sh"], snap["sz"]
             days.append(today)
+            if snap["src"] != "东财快照":
+                src += "（当日：%s兜底）" % snap["src"]
         except Exception:  # noqa: BLE001
             pass
     rows = []
@@ -112,8 +170,7 @@ def build():
         prev_close = close
     rows = rows[-KEEP_DAYS:]
     return {"updated": now.isoformat(timespec="seconds"), "unit": "亿元",
-            "source": "东方财富 上证指数(1.000001)+深证综指(0.399106) 日成交额",
-            "asOf": rows[-1]["d"] if rows else None,
+            "source": src, "asOf": rows[-1]["d"] if rows else None,
             "days": rows}
 
 

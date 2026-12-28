@@ -290,10 +290,11 @@ def ensure_breakout(day):
 
 
 def ensure_backtest(latest_day):
-    """横盘突破策略回测（近 1 年）。结果落后最新交易日且超过 7 天才重算。
+    """横盘突破策略回测（近 1 年）。endDate 落后最新交易日就重算（每交易日一次）。
 
-    全市场扫描约 5-8 分钟，所以不每天跑：endDate 已是最新交易日就跳过，
-    距上次生成不满 7 天也跳过；重算失败只打印，不影响主数据落盘。
+    全市场扫描约 5-8 分钟：endDate 已是最新交易日就跳过，因此每天只重算一次；
+    重算失败只打印，不影响主数据落盘。旧的「不满 7 天跳过」会让回测与突破跟踪
+    长期停在旧日期（表现为模块不更新），已移除。
     """
     path = os.path.join(RAW, "backtest.json")
     try:
@@ -302,13 +303,6 @@ def ensure_backtest(latest_day):
         cur = {}
     if str(cur.get("endDate") or "") == str(latest_day or ""):
         return cur
-    gen = str(cur.get("generatedAt") or "")
-    if gen:
-        try:
-            if (datetime.now(CST) - datetime.fromisoformat(gen)).days < 7:
-                return cur
-        except Exception:  # noqa: BLE001
-            pass
     try:
         print("    回测重算中（全市场近 1 年日线，约 5-8 分钟）…")
         subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "backtest_breakout.py")],
@@ -672,6 +666,41 @@ def billboard(date):
 
 
 # ---------------------------------------------------------------- 构建
+def norm_hist_block(b):
+    """同花顺原始板块 -> history.json 板块结构（stocks/c/n/pct/lbc/label）。"""
+    stocks = []
+    for s in (b.get("stocks") or b.get("stock_list") or []):
+        stocks.append({
+            "c": s.get("c") or s.get("code") or "",
+            "n": s.get("n") or s.get("name") or "",
+            "pct": s.get("pct") if s.get("pct") is not None else s.get("change_rate"),
+            "time": s.get("time") or hms(s.get("first_limit_up_time")),
+            "lbc": int(s.get("lbc") or s.get("continue_num") or 1),
+            "label": s.get("label") or s.get("high") or s.get("high_days") or "",
+            "type": s.get("type") or s.get("limit_up_type") or "",
+            "reason": s.get("reason") or s.get("reason_type") or "",
+        })
+    return {"name": b.get("name") or "", "change": b.get("change"),
+            "limit_up_num": b.get("limit_up_num"), "stocks": stocks}
+
+
+def norm_hist_pool(p):
+    """同花顺原始涨停池 -> history.json 池结构（list/c/n/pct/lbc/label/reason）。"""
+    lst = []
+    for s in (p.get("list") or []):
+        lst.append({
+            "c": s.get("c") or s.get("code") or "",
+            "n": s.get("n") or s.get("name") or "",
+            "pct": s.get("pct") if s.get("pct") is not None else s.get("change_rate"),
+            "time": s.get("time") or hms(s.get("first_limit_up_time")),
+            "lbc": int(s.get("lbc") or s.get("continue_num") or 1),
+            "label": s.get("label") or s.get("high_days") or s.get("high") or "",
+            "type": s.get("type") or s.get("limit_up_type") or "",
+            "reason": s.get("reason") or s.get("reason_type") or "",
+        })
+    return {"total": p.get("total") or len(lst), "list": lst}
+
+
 def build(dates, raw):
     """按给定的三个交易日构建 dataset。dates 为升序 YYYY-MM-DD。"""
     pools = {d: json.load(open(os.path.join(raw, "zt-%s.json" % d), encoding="utf-8")) for d in dates}
@@ -788,6 +817,16 @@ def build(dates, raw):
     hist_dates = [d for d in (hist.get("dates") or []) if d and (not dates or d <= dates[-1])] or list(dates)
     hist_blocks = hist.get("blocks") or {}
     hist_pools = hist.get("pools") or {}
+    # 修复：新抓取的交易日必须并入历史轴与板块/涨停池快照，否则 sectorDates /
+    # ladder.dates / bigdata.histDates 会停在旧 history.json 的日期，整批被校验
+    # 拒绝（表现为题材/梯队/大数据等模块长期不更新）。
+    if dates:
+        hist_dates = sorted(set(hist_dates) | set(dates))[-30:]
+        for d in dates:
+            if ths_blocks_raw.get(d):
+                hist_blocks[d] = [norm_hist_block(b) for b in ths_blocks_raw[d]]
+            if (ths_pools_raw.get(d) or {}).get("list"):
+                hist_pools[d] = norm_hist_pool(ths_pools_raw[d])
     sector_dates = [mmdd(d) for d in hist_dates]
     if not hist_blocks:
         DEGRADED.append("历史题材数据不可用，题材页只保留最近两日")
@@ -1764,6 +1803,27 @@ def run_online(dates):
             DEGRADED.append("同花顺题材板块不可用（%s），题材页回退东财聚合" % d)
     atomic_write(os.path.join(RAW, "ths-limitup.json"), json.dumps(ths_pools_raw, ensure_ascii=False))
     atomic_write(os.path.join(RAW, "ths-blocks.json"), json.dumps(ths_blocks_raw, ensure_ascii=False))
+
+    # 修复：把新交易日持久化进 history.json，离线重建与下游模块共用同一日期轴
+    hist_path = os.path.join(RAW, "history.json")
+    hist_old = {}
+    if os.path.exists(hist_path):
+        try:
+            hist_old = json.load(open(hist_path, encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            hist_old = {}
+    hd = sorted(set(hist_old.get("dates") or []) | set(dates))[-30:]
+    hb = dict(hist_old.get("blocks") or {})
+    hp = dict(hist_old.get("pools") or {})
+    for d in dates:
+        if ths_blocks_raw.get(d):
+            hb[d] = [norm_hist_block(b) for b in ths_blocks_raw[d]]
+        if (ths_pools_raw.get(d) or {}).get("list"):
+            hp[d] = norm_hist_pool(ths_pools_raw[d])
+    atomic_write(hist_path, json.dumps(
+        {"generatedAt": datetime.now(CST).strftime("%Y-%m-%dT%H:%M:%S+08:00"),
+         "dates": hd, "blocks": hb, "pools": hp},
+        ensure_ascii=False, separators=(",", ":")))
 
     # 热度榜只有「当前榜单」一个快照，因此只给最新交易日用，历史日留空由页面标注
     try:
