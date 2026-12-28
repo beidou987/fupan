@@ -1777,6 +1777,24 @@ def run_online(dates):
     print("8/8 指数日线")
     idx, _ = index_klines(beg, end)
     atomic_write(os.path.join(RAW, "index-klines.json"), json.dumps(idx, ensure_ascii=False))
+    # 自愈：仅往 history 里补最近 3 天不够。若中途有漏抓的交易日（连续几天没跑、或历史步骤失败），
+    # 用指数日历反查 30 天内缺失日期并补抓，保证题材/梯队 30 日矩阵没有空洞；失败不影响主数据。
+    try:
+        hist_have = set()
+        _hp = os.path.join(RAW, "history.json")
+        if os.path.exists(_hp):
+            hist_have = set(json.load(open(_hp, encoding="utf-8")).get("dates") or [])
+        _axis = set()
+        for _code, _series in idx.items():
+            _axis |= set(_series.keys())
+        _expected = sorted(d for d in _axis if d <= dates[-1])[-30:]
+        _gaps = [d for d in _expected if d not in hist_have and d not in dates]
+        if _gaps:
+            print("    自愈：补抓 history 缺口 %d 天：%s" % (len(_gaps), " ".join(_gaps)))
+            subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "fetch_history.py"),
+                            "--merge", "--dates"] + _gaps, timeout=600, check=False)
+    except Exception as exc:  # noqa: BLE001
+        print("    历史缺口自检失败（不影响主数据）：%s" % exc)
     # 离线重建时优先读 index-klines.json；清掉旧的 iFinD 快照避免口径混用
     old_idx = os.path.join(RAW, "indices.json")
     if os.path.exists(old_idx):
