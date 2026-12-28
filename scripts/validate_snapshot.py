@@ -109,8 +109,11 @@ def main():
     latest_bar = str(progress.get("latestBar") or "")
     breakout_asof = str(breakout.get("asOf") or "")
     insight_day = str(sample.get("latestDay") or "")
+    # 数据跟踪也是派生模块：抓取失败时不能连带阻断当日核心数据发布，
+    # 只告警；发布后的「全模块新鲜度」检查会把落后变成红色运行暴露出来。
     if latest_bar != data_date:
-        errors.append("data-track.progress.latestBar=%r != dataDate=%r" % (latest_bar, data_date))
+        warnings.append("data-track.progress.latestBar=%r != dataDate=%r（跟踪滞后，核心数据仍发布）" %
+                        (latest_bar, data_date))
     # 突破/洞察是派生模块：抓取偶发失败时保留上一版并告警，不能用它阻断当天主数据。
     if breakout_asof != data_date:
         warnings.append("data-track.breakout.asOf=%r != dataDate=%r（保留上一版突破快照，下次补扫）" %
