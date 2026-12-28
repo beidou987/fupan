@@ -139,20 +139,30 @@ jobs:
           git commit -q -m "deploy: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
           git push -f -q "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" gh-pages:gh-pages
 
-      # 数据已先发布；这一步只负责把“跟踪没有推进”暴露成红色运行，避免 continue-on-error 静默失败
-      - name: 校验数据跟踪新鲜度
+      # 数据已先发布；这一步把“任何模块没有推进”暴露成红色运行，避免 continue-on-error 静默失败
+      - name: 校验全模块新鲜度（跟踪/突破/交易额/回测/洞察）
         if: github.event_name != 'push'
         run: |
           python - <<'PY'
           import json, sys
           core = json.load(open('app/data.json', encoding='utf-8'))
           track = json.load(open('app/data-track.json', encoding='utf-8'))
+          turn = json.load(open('app/data-turnover.json', encoding='utf-8'))
+          back = json.load(open('app/data-backtest.json', encoding='utf-8'))
           target = str(core.get('dataDate') or '')
-          latest = str((track.get('progress') or {}).get('latestBar') or '')
+          checks = {
+              '数据跟踪': str((track.get('progress') or {}).get('latestBar') or ''),
+              '突破跟踪': str((track.get('breakout') or {}).get('asOf') or ''),
+              '交易额': str(turn.get('asOf') or ''),
+              '回测': str(back.get('endDate') or ''),
+              '洞察': max((track.get('insight') or {}).get('dates') or ['']),
+          }
           print('核心数据日:', target)
-          print('数据跟踪最新日:', latest)
-          if not target or not latest or latest < target:
-              print('::error::数据跟踪未推进到核心交易日，请检查 track_update 日志')
+          lag = [k for k, v in checks.items() if not v or v < target]
+          for k, v in checks.items():
+              print('%s: %s%s' % (k, v, '（落后）' if k in lag else ''))
+          if not target or lag:
+              print('::error::模块未推进到核心交易日：%s' % '、'.join(lag or ['核心日期缺失']))
               sys.exit(1)
-          print('数据跟踪新鲜度检查通过')
+          print('全模块新鲜度检查通过')
           PY
