@@ -60,6 +60,8 @@ jobs:
 
       - name: 更新 30 天历史
         if: github.event_name != 'push'
+        # 历史抓取失败不能中断整趟更新：market_update 会用已落盘指数轴自检缺口并补抓
+        continue-on-error: true
         run: python scripts/fetch_history.py
 
       # 同花顺概念资金流的 ajax 接口对普通请求返回 401（chameleon 反爬），
@@ -83,7 +85,8 @@ jobs:
 
       - name: 抓取并构建数据
         if: github.event_name != 'push'
-        run: python scripts/market_update.py
+        # 网络抖动时自动重试一次；market_update 内部会补齐 history 缺口并原子写盘
+        run: python scripts/market_update.py || (echo "首次失败，60s 后重试" && sleep 60 && python scripts/market_update.py)
 
       # 数据跟踪：把当日「个股」Top10 当信号，次日开盘价买入，算 T+0~T+21 收益。
       # 只依赖腾讯/新浪日线，失败不影响主数据发布。
