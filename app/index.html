@@ -1178,7 +1178,7 @@
       <div class="view-body flush" id="ladderBody">
         <div class="ladder-filter" id="ladderFilter" role="group" aria-label="梯队题材筛选"></div>
         <div class="ladder-wrap" id="ladderWrap"></div>
-        <p class="ladder-note" id="ladderNote">最近三个交易日真实涨停梯队；左右滑动查看历史列；筛选数量为 3 日相关个股（含断板）。「涨停原因」按所选交易日显示同花顺涨停池原因；「概念」「行业」分列，不再混用；点击个股看明细。</p>
+        <p class="ladder-note" id="ladderNote">最近三个交易日真实涨停梯队；默认先看「涨停原因」；「概念」「行业」保留在右侧，需时右滑查看；筛选数量为 3 日相关个股（含断板）；点击个股看明细。</p>
         <button class="fab" type="button" data-action="ladderSettings" aria-label="涨停梯队设置">
           <svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg>
         </button>
@@ -1301,8 +1301,9 @@
     }
     if (name === 'ladder') {
       window.setTimeout(function () {
+        if (window.__alignLadderReason) { window.__alignLadderReason(); return; }
         var wrapEl = document.getElementById('ladderWrap');
-        if (wrapEl) wrapEl.scrollLeft = wrapEl.scrollWidth;
+        if (wrapEl) wrapEl.scrollLeft = 0;
       }, 60);
     }
   }
@@ -2636,6 +2637,15 @@
     return '<td class="l-cell' + (activeCol === day ? ' active' : '') + '">' + inner + '</td>';
   }
 
+  function alignLadderReason() {
+    const wrap = document.getElementById('ladderWrap');
+    if (!wrap || !wrap.clientWidth) return;
+    const th = wrap.querySelector('thead th.reason-head');
+    if (!th) return;
+    const right = th.offsetLeft + th.offsetWidth;
+    wrap.scrollLeft = Math.max(0, right - wrap.clientWidth);
+  }
+
   function renderLadder() {
     window.__ladderDrawn = true;
     const filter = LADDER_FILTERS.filter(function (f) { return f.name === store.get('ladderFilter'); })[0] || LADDER_FILTERS[0];
@@ -2665,7 +2675,7 @@
       LADDER_DATES.map(function (d) {
         return '<th class="' + (activeCol === d ? 'active' : '') + '" data-ladder-col="' + d + '">' + d + '</th>';
       }).join('') +
-      '<th class="concept">涨停原因</th><th class="concept">概念</th><th class="concept">行业</th></tr></thead>';
+      '<th class="concept reason-head">涨停原因</th><th class="concept concept-head">概念</th><th class="concept industry-head">行业</th></tr></thead>';
 
     const body = groups.map(function (group) {
       return '<tr class="ladder-group ' + group.tone + '"><td class="grp" colspan="' + (LADDER_DATES.length + 4) + '">' +
@@ -2688,8 +2698,10 @@
 
     wrap.innerHTML = '<table class="ladder-table wide' + (store.get('showSide') ? '' : ' hide-side') +
       (store.get('compactRows') ? ' compact' : '') + '">' + head + '<tbody>' + body + '</tbody></table>';
-    wrap.scrollLeft = wrap.scrollWidth;
-    window.setTimeout(function () { wrap.scrollLeft = wrap.scrollWidth; }, 80);
+    /* 默认把“涨停原因”的右边缘对齐容器：先看最近日期+涨停原因，概念/行业留在右侧 */
+    window.__alignLadderReason = alignLadderReason;
+    alignLadderReason();
+    window.setTimeout(alignLadderReason, 40);
   }
 
   /* ---------------- 抽屉 ---------------- */
@@ -4360,7 +4372,7 @@
   txt('sectorMeta', '板块强度 · 每日涨停家数前 10 名 · 左右滑动看历史');
   txt('sectorNote', '黄色格为最新交易日涨停家数第一的板块；每格为「涨停家数 / 板块涨幅 / 最高连板」，点开看当日涨停股。涨跌家数与细分题材数暂无公开接口，不填假数据。');
   txt('mfNote', '数据为 ' + rng + ' 龙虎榜明细，按个股去重、单位亿元；龙虎榜为盘后公开数据，不构成投资建议。');
-  txt('ladderNote', rng + ' 真实涨停梯队；左右滑动查看历史列；筛选数量为 3 日相关个股（含断板），断板组指 ' + dd[0] + ' 涨停且 ' + dd[1] + ' 未涨停。');
+  txt('ladderNote', rng + ' 真实涨停梯队；默认先看「涨停原因」；「概念」「行业」在右侧，右滑查看；筛选数量为 3 日相关个股（含断板），断板组指 ' + dd[0] + ' 涨停且 ' + dd[1] + ' 未涨停。');
   txt('feedFoot', '数据来源：东方财富指数日线、涨停池、概念板块日线与龙虎榜明细；消息面为收盘行情自动生成的盘后速览，不构成投资建议。');
 
   var meta = document.querySelector('meta[name="description"]');
