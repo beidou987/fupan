@@ -271,6 +271,24 @@
   .news-title .flame{display:inline-block;width:15px;height:15px;margin-left:3px;vertical-align:1px;color:var(--up);fill:rgba(240,75,79,.9);stroke:none}
   .news-tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
   .news-summary{margin:7px 0 0;font-size:12.5px;color:var(--muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .news-rel{display:inline-flex;align-items:center;padding:1px 6px;border-radius:999px;background:rgba(90,169,255,.12);color:#8cc4ff;font-size:9.5px;line-height:1.5;white-space:nowrap}
+  .news-stock-block{margin:14px 0 2px;padding:12px;border:1px solid var(--line);border-radius:12px;background:rgba(255,255,255,.035)}
+  .ns-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:8px}
+  .ns-title{font-size:13px;font-weight:600;color:#e9eef9}
+  .ns-sub{font-size:9.5px;color:var(--dim);white-space:nowrap}
+  .ns-group{margin-top:9px}
+  .ns-label{display:flex;align-items:center;gap:6px;margin-bottom:5px;font-size:10px;color:var(--muted);letter-spacing:.3px}
+  .ns-label::before{content:'';width:5px;height:5px;border-radius:50%;background:var(--ns-c,#5aa9ff)}
+  .ns-group.yi{--ns-c:#5aa9ff}.ns-group.dao{--ns-c:#ff9f43}.ns-group.mix{--ns-c:#35d39a}
+  .ns-stock{display:flex;align-items:baseline;gap:6px;width:100%;margin-top:4px;padding:7px 8px;border:1px solid var(--line);border-radius:8px;background:rgba(255,255,255,.04);color:inherit;font:inherit;text-align:left;cursor:pointer}
+  .ns-stock:hover{background:rgba(255,255,255,.08)}
+  .ns-stock b{font-size:11.5px;font-weight:600;color:#e9eef9;white-space:nowrap}
+  .ns-stock small{font-size:9px;color:var(--dim);white-space:nowrap}
+  .ns-stock em{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-style:normal;font-size:10px;color:var(--muted)}
+  .ns-stock i{font-style:normal;font-size:9px;color:#f7d488;white-space:nowrap}
+  .ns-empty{font-size:11px;color:var(--dim);line-height:1.6}
+  .ns-note{margin-top:8px;font-size:9.5px;color:var(--dim);line-height:1.5}
+  .ns-original-label{margin:2px 0 5px;font-size:10px;color:var(--muted);letter-spacing:.3px}
   .news-fav{position:absolute;right:6px;top:8px;width:34px;height:34px;border-radius:10px;display:grid;place-items:center;color:var(--dim)}
   .news-fav:hover{background:rgba(255,255,255,.06);color:var(--gold)}
   .news-fav.is-on{color:var(--gold)}
@@ -1637,6 +1655,7 @@
     const tags = (item.tags || []).map(function (tag) {
       return '<span class="chip ' + (tag[1] === 'hot' ? 'hot' : 'concept') + '">' + esc(tag[0]) + '</span>';
     }).join('');
+    const rel = newsStockCount(newsStockGroups(item));
     return '<article class="news-item" data-tone="' + item.tone + '"' + (item.deep ? ' data-deep="1"' : '') + ' data-news-id="' + item._id + '" data-news-day="' + item._day + '" tabindex="0" role="button" aria-label="第' + item.rank + '条：' + esc(item.title) + '">' +
       '<div class="news-rank">' + rank + '</div>' +
       '<div><h3 class="news-title">' + esc(item.title) + (item.hot ? flameIcon() : '') + '</h3>' +
@@ -1645,6 +1664,7 @@
       (item.deep ? '<span class="src deep">' + esc(item.col || '深度') + '</span>' : '') +
       (item.policy && !item.deep ? '<span class="src policy">政策</span>' : '') +
       (item.paper && !item.deep ? '<span class="src paper">' + esc(item.source || '证券报') + '</span>' : '') +
+      (rel ? '<span class="news-rel">关联 ' + rel + '</span>' : '') +
       '<span>' + esc(item.time || '') + '</span></div></div>' +
       '</article>';
   }
@@ -1675,6 +1695,112 @@
     }).join('');
   }
 
+  /* ---------------- 消息 → 关联股票（三套方法） ---------------- */
+  const NEWS_STOCK_RULES = [
+    { k: ['芯片', '半导体', '光刻', '先进封装', '晶圆', '存储芯片', 'hbm', 'ai芯片'], p: 10,
+      yi: [{ c: '688596', n: '正帆科技', r: '气体/湿法系统，设备零部件先兑现' }, { c: '688268', n: '华特气体', r: '电子特气，材料卡点' }],
+      dao: [{ c: '003043', n: '华亚智能', r: '精密结构件，小市值高弹性' }, { c: '603690', n: '至纯科技', r: '湿法清洗/高纯系统，今日主攻' }],
+      mix: [{ c: '301611', n: '珂玛科技', r: '陶瓷零部件，卡点+弹性交集' }] },
+    { k: ['risc-v', 'riscv', '平头哥', '阿里芯片'], p: 15, x: 1,
+      yi: [{ c: '300458', n: '全志科技', r: 'RISC-V应用，低价', o: 1 }, { c: '688049', n: '炬芯科技', r: 'RISC-V SoC，小市值', o: 1 }],
+      dao: [{ c: '300458', n: '全志科技', r: 'RISC-V弹性', o: 1 }, { c: '688332', n: '中科蓝讯', r: 'RISC-V音频SoC，小市值', o: 1 }],
+      mix: [{ c: '300458', n: '全志科技', r: 'RISC-V纯正，等量能', o: 1 }] },
+    { k: ['机器人', '人形机器人', '具身', '减速器', '灵巧手', '世界模型'], p: 11,
+      yi: [{ c: '603662', n: '柯力传感', r: '力传感器，机器人卡点', o: 1 }, { c: '300607', n: '拓斯达', r: '机器人本体，弹性', o: 1 }],
+      dao: [{ c: '000628', n: '高新发展', r: '华鲲振宇/昇腾服务器', o: 1 }, { c: '300607', n: '拓斯达', r: '机器人本体，弹性', o: 1 }],
+      mix: [{ c: '300607', n: '拓斯达', r: '价/市值/换手达标，等放量', o: 1 }] },
+    { k: ['华为', '昇腾', '鸿蒙', '华鲲'], p: 9,
+      yi: [{ c: '000628', n: '高新发展', r: '华为算力链，订单弹性', o: 1 }],
+      dao: [{ c: '000628', n: '高新发展', r: '华为链，事件弹性', o: 1 }],
+      mix: [{ c: '000628', n: '高新发展', r: '华为链交集', o: 1 }] },
+    { k: ['算力', '东数西算', '数据中心', 'idc', '算力租赁', 'deepseek', '限额', 'ssd'], p: 9,
+      yi: [{ c: '300383', n: '光环新网', r: '真实IDC，现金流', o: 1 }, { c: '300846', n: '首都在线', r: '算力租赁，弹性', o: 1 }],
+      dao: [{ c: '300846', n: '首都在线', r: '算力租赁弹性，等放量', o: 1 }, { c: '002229', n: '鸿博股份', r: '算力租赁，高弹性但量能弱', o: 1 }],
+      mix: [{ c: '300383', n: '光环新网', r: '真实IDC，等换手放大', o: 1 }] },
+    { k: ['ai应用', 'ai智能体', '智能体', 'agent', '大模型', '多模态', '人工智能'], p: 8,
+      yi: [{ c: '300170', n: '汉得信息', r: '企业数据/Agent场景', o: 1 }, { c: '300378', n: '鼎捷数智', r: '企业软件/Agent', o: 1 }],
+      dao: [{ c: '002400', n: '省广集团', r: '字节营销，事件弹性', o: 1 }, { c: '300063', n: '天龙集团', r: '字节代理，弹性', o: 1 }],
+      mix: [{ c: '300170', n: '汉得信息', r: '有企业数据，等量比', o: 1 }] },
+    { k: ['字节', '抖音', '豆包', 'seedance', '视频生成'], p: 12, x: 1,
+      yi: [{ c: '000681', n: '视觉中国', r: '版权/IP，AI视频素材' }, { c: '688039', n: '当虹科技', r: '视频编解码/AI视频技术', o: 1 }],
+      dao: [{ c: '002292', n: '奥飞娱乐', r: 'IP+内容，传媒弹性' }, { c: '300364', n: '中文在线', r: 'IP/短剧，内容供给', o: 1 }],
+      mix: [{ c: '002292', n: '奥飞娱乐', r: 'IP+内容，资金最活跃' }] },
+    { k: ['传媒', '短剧', '游戏', '影视', '知识产权', '内容', '文化传媒'], p: 7,
+      yi: [{ c: '000681', n: '视觉中国', r: '版权/IP，AI视频素材' }, { c: '688039', n: '当虹科技', r: '视频编解码/AI视频技术', o: 1 }],
+      dao: [{ c: '002292', n: '奥飞娱乐', r: 'IP+内容，传媒弹性' }, { c: '300364', n: '中文在线', r: 'IP/短剧，内容供给', o: 1 }],
+      mix: [{ c: '002292', n: '奥飞娱乐', r: 'IP+内容，资金最活跃' }] },
+    { k: ['量子', '量子计算', '量子科技', '超导'], p: 10, x: 1,
+      yi: [{ c: '688489', n: '三未信安', r: '量子安全/密码' }, { c: '603232', n: '格尔软件', r: '量子安全/信创' }],
+      dao: [{ c: '000555', n: '神州信息', r: '量子/信创，成交额大' }, { c: '603232', n: '格尔软件', r: '量子安全，资金强' }],
+      mix: [{ c: '603232', n: '格尔软件', r: '低价小市值+资金人气' }] },
+    { k: ['光通信', '光模块', '光芯片', 'cpo', '硅光', '光器件'], p: 9, x: 1,
+      yi: [{ c: '300570', n: '太辰光', r: '光器件，光通信弹性' }],
+      dao: [{ c: '300570', n: '太辰光', r: '光通信弹性' }],
+      mix: [{ c: '300570', n: '太辰光', r: '光器件+资金人气' }] },
+    { k: ['商业航天', '卫星', '火箭', '低空经济', '无人机', '太空'], p: 8,
+      yi: [{ c: '301306', n: '西测测试', r: '航天检测，卡点', o: 1 }, { c: '301005', n: '超捷股份', r: '航天紧固件，弹性', o: 1 }],
+      dao: [{ c: '301005', n: '超捷股份', r: '航天紧固件，弹性', o: 1 }, { c: '600501', n: '航天晨光', r: '航天装备，事件弹性', o: 1 }],
+      mix: [{ c: '301306', n: '西测测试', r: '航天检测卡点，等事件', o: 1 }] },
+    { k: ['创新药', '细胞免疫', '医药', '生物', 'license-out', '医保'], p: 8,
+      yi: [{ c: '688266', n: '泽璟制药', r: '创新药商业化，兑现', o: 1 }, { c: '300558', n: '贝达药业', r: '创新药平台，事件', o: 1 }],
+      dao: [{ c: '300558', n: '贝达药业', r: '创新药平台，事件', o: 1 }, { c: '688266', n: '泽璟制药', r: '商业化，兑现', o: 1 }],
+      mix: [{ c: '688266', n: '泽璟制药', r: '商业化卡点，等数据', o: 1 }] },
+    { k: ['数据安全', '信创', '网络安全', '数据要素', '数字经济'], p: 7,
+      yi: [{ c: '688489', n: '三未信安', r: '密码/数据安全' }, { c: '000555', n: '神州信息', r: '信创/数据要素' }],
+      dao: [{ c: '603232', n: '格尔软件', r: '信创/量子安全' }, { c: '000555', n: '神州信息', r: '信创，成交额大' }],
+      mix: [{ c: '000555', n: '神州信息', r: '信创+资金交集' }] },
+    { k: ['anthropic', 'openai', '资本开支', 'ai基建'], p: 11, x: 1,
+      yi: [{ c: '300570', n: '太辰光', r: '光器件，AI资本开支' }],
+      dao: [{ c: '300570', n: '太辰光', r: '光通信弹性' }],
+      mix: [{ c: '300570', n: '太辰光', r: '光器件+资金人气' }] }
+  ];
+
+  function newsStockGroups(item) {
+    const tags = (item.tags || []).map(function (t) { return t[0]; }).join(' ');
+    const hay = [item.title || '', item.summary || '', tags].join(' ').toLowerCase();
+    const hits = NEWS_STOCK_RULES.filter(function (rule) {
+      return rule.k.some(function (key) { return hay.indexOf(key.toLowerCase()) !== -1; });
+    }).sort(function (a, b) { return (b.p || 0) - (a.p || 0); });
+    const exclusive = hits.filter(function (rule) { return rule.x; });
+    const use = exclusive.length ? [exclusive[0]] : hits.slice(0, 2);
+    const out = { yi: [], dao: [], mix: [] };
+    use.forEach(function (rule) {
+      ['yi', 'dao', 'mix'].forEach(function (key) {
+        (rule[key] || []).forEach(function (s) {
+          if (!out[key].some(function (x) { return x.c === s.c; })) out[key].push(s);
+        });
+      });
+    });
+    Object.keys(out).forEach(function (key) { out[key] = out[key].slice(0, 3); });
+    return out;
+  }
+
+  function newsStockCount(groups) {
+    const seen = {};
+    ['yi', 'dao', 'mix'].forEach(function (key) {
+      (groups[key] || []).forEach(function (s) { seen[s.c] = 1; });
+    });
+    return Object.keys(seen).length;
+  }
+
+  function newsStockBlock(item, groups) {
+    const labels = [['yi', '卡点·兑现（Yi姐）'], ['dao', '事件·弹性（道士）'], ['mix', '整合优选']];
+    let body = '';
+    labels.forEach(function (pair) {
+      const key = pair[0];
+      const arr = groups[key] || [];
+      if (!arr.length) return;
+      body += '<div class="ns-group ' + key + '"><div class="ns-label">' + pair[1] + '</div>' +
+        arr.map(function (s) {
+          return '<button type="button" class="ns-stock" data-news-stock="' + s.c + '" data-news-stock-name="' + esc(s.n) + '" data-news-stock-day="' + esc(item._day || item.date || NEWS_DATE) + '">' +
+            '<b>' + esc(s.n) + '</b><small>' + s.c + '</small><em>' + esc(s.r) + '</em>' + (s.o ? '<i>观察</i>' : '') + '</button>';
+        }).join('') + '</div>';
+    });
+    if (!body) body = '<div class="ns-empty">这条暂未匹配到明确关联标的；不强行映射。</div>';
+    return '<div class="news-stock-block"><div class="ns-head"><div class="ns-title">关联股票</div><div class="ns-sub">三套方法 · 1–3 只</div></div>' + body +
+      '<div class="ns-note">按标题/标签匹配，已优先筛市值≤300亿、股价≤110元、换手/量比；“观察”表示资金或人气未全达标。非荐股。</div></div>';
+  }
+
   function openNews(id) {
     const item = ALL_NEWS.filter(function (n) { return n._id === id; })[0] ||
       NEWS.filter(function (n) { return n.id === id; })[0];
@@ -1682,12 +1808,16 @@
     const favKey = item._id || item.id;
     const favs = store.get('favorites');
     const isFav = favs.has(favKey);
-    const tags = item.tags.map(function (tag) {
+    const tags = (item.tags || []).map(function (tag) {
       return '<span class="chip ' + (tag[1] === 'hot' ? 'hot' : 'concept') + '">' + esc(tag[0]) + '</span>';
     }).join('');
+    const groups = newsStockGroups(item);
+    const summary = (item.summary || '').trim() || '标题型快讯，原文请点击下方“阅读原文”。';
     UI.openSheet('第 ' + item.rank + ' 条 · 消息解读',
       '<div class="chip-row" style="margin-bottom:12px">' + tags + '</div>' +
-      '<p class="sheet-copy">' + esc(item.summary) + '</p>' +
+      '<div class="ns-original-label">原文摘要</div>' +
+      '<p class="sheet-copy">' + esc(summary) + '</p>' +
+      newsStockBlock(item, groups) +
       '<div class="news-meta" style="margin-top:12px">' +
       (item.source ? '<span class="src">' + esc(item.source) + '</span>' : '') +
       (item.deep ? '<span class="src deep">' + esc(item.col || '深度') + '</span>' : '') +
@@ -1982,6 +2112,12 @@
       const set = store.get('favorites');
       if (set.has(id)) { set.delete(id); UI.toast('已取消收藏'); } else { set.add(id); UI.toast('已收藏，可在“我”里查看'); }
       openNews(id);
+      return;
+    }
+
+    const ns = event.target.closest('[data-news-stock]');
+    if (ns) {
+      openStock(ns.dataset.newsStock, { n: ns.dataset.newsStockName, day: ns.dataset.newsStockDay || NEWS_DATE });
       return;
     }
 
