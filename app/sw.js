@@ -1,7 +1,7 @@
 /* 盘星定北 Service Worker
  * 目标：离线可打开；行情数据（data.js / data.json）优先取最新，失败回退缓存。
  */
-const VERSION = 'fupan-v116';
+const VERSION = 'fupan-v117';
 const SHELL = './';
 const ASSETS = [
   './index.html',
@@ -27,7 +27,13 @@ const ASSETS = [
   './assets/rules/day6.jpg',
   './assets/rules/day7.jpg',
   './assets/rules/day8.jpg',
-  './assets/rules/day8.jpg'
+  './assets/rules/day8.jpg',
+  './assets/rules/rev1.jpg',
+  './assets/rules/rev2.jpg',
+  './assets/rules/rev3.jpg',
+  './assets/rules/rev4.jpg',
+  './assets/rules/rev5.jpg',
+  './assets/rules/rev5.jpg'
 ];
 
 self.addEventListener('install', (event) => {
