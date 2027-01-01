@@ -386,6 +386,7 @@
   .rule-points b{color:#f0c674;font-weight:600}
   .rule-chart{margin-top:8px}
   .rule-photo{display:block;width:100%;height:auto;border-radius:8px;background:#fdfcf8}
+  .rule-photo+.rule-photo{margin-top:8px}
   .rule-svg{display:block;width:100%;height:auto}
   .btn{min-height:44px;padding:0 16px;border-radius:12px;font-size:14px;display:inline-flex;align-items:center;justify-content:center;gap:7px}
   .btn.primary{background:linear-gradient(160deg,var(--accent-2),#5b48d6);color:#fff;font-weight:600;flex:1}
@@ -4483,7 +4484,7 @@
         lead: '涨停后缩量回调3–5天，<b>不破启动位</b>，再放量上攻',
         body: '洗盘结束、二次启动的形态；回调必须缩量，否则可能是出货。',
         points: ['回调必须缩量', '不破涨停启动位', '再放量上攻才进场'],
-        img: 'assets/rules/vol5.jpg', chart: {"p":[[0,22],[8,22.4],[12,24.7],[14,24.4],[16,23.6],[18,23.3],[20,23.4],[22,25.9],[26,25.4],[30,27],[35,27.6]],"ma":[5],"ov":[[12,22.4,24.6,24.65,22.3],[22,23.5,25.8,25.85,23.4]],"v":[[0,1],[12,3.2],[16,0.7],[20,0.5],[22,3.4],[26,1.2],[35,1.4]],"ann":[{"i":16,"p":23.1,"txt":"缩量回调","side":"d"},{"i":22,"p":26.3,"txt":"再涨停","side":"l"}],"alt":"涨停后回马枪"} },
+        imgs: ['assets/rules/vol5a.jpg', 'assets/rules/vol5b.jpg'], chart: {"p":[[0,22],[8,22.4],[12,24.7],[14,24.4],[16,23.6],[18,23.3],[20,23.4],[22,25.9],[26,25.4],[30,27],[35,27.6]],"ma":[5],"ov":[[12,22.4,24.6,24.65,22.3],[22,23.5,25.8,25.85,23.4]],"v":[[0,1],[12,3.2],[16,0.7],[20,0.5],[22,3.4],[26,1.2],[35,1.4]],"ann":[{"i":16,"p":23.1,"txt":"缩量回调","side":"d"},{"i":22,"p":26.3,"txt":"再涨停","side":"l"}],"alt":"涨停后回马枪"} },
       { g: 'k', t: '旭日东升', tag: '看多', tone: 'bull',
         lead: '大阴线后跳空高开收阳，<b>实体深入阴线2/3以上</b>',
         body: '下跌末期出现更有效，代表空方力量被一举逆转。',
@@ -4793,7 +4794,7 @@
       '<p class="rule-lead">' + r.lead + '</p>' +
       '<p class="rule-body">' + r.body + '</p>' +
       '<ul class="rule-points">' + r.points.map(function (p) { return '<li>' + p + '</li>'; }).join('') + '</ul>' +
-      '</div><div class="rule-chart">' + (r.img ? '<img class="rule-photo" src="' + r.img + '" alt="' + (r.t || '') + '" loading="eager" decoding="async">' : ruleSvg(r.chart)) + '</div></div></article>';
+      '</div><div class="rule-chart">' + (r.imgs ? r.imgs.map(function (u) { return '<img class="rule-photo" src="' + u + '" alt="' + (r.t || '') + '" loading="eager" decoding="async">'; }).join('') : r.img ? '<img class="rule-photo" src="' + r.img + '" alt="' + (r.t || '') + '" loading="eager" decoding="async">' : ruleSvg(r.chart)) + '</div></div></article>';
   }
 
   function rulesCardsHtml() {
