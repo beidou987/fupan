@@ -3122,8 +3122,8 @@
     var HS = [0];
     for (var i = 1; i <= 21; i++) HS.push(i);
     var p = T.progress;
-    var state = { day: store.get('tkDay') || 'INSIGHT', tab: store.get('tkTab') || 'metric',
-      sub: store.get('tkSub') || 'flat', metric: store.get('tkMetric') || '', q: store.get('tkQ') || '', btQ: store.get('btQ') || '', btAll: false };
+    var state = { day: store.get('tkDay') || 'INSIGHT', tab: 'bt',
+      sub: 'flat', metric: store.get('tkMetric') || '', q: store.get('tkQ') || '', btQ: store.get('btQ') || '', btAll: false };
     function fmt(v) { return (v > 0 ? '+' : '') + Number(v).toFixed(2); }
     function clsOf(v) { return v > 0 ? 'up' : (v < 0 ? 'down' : 'flat'); }
     function dayList() {
