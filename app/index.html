@@ -4844,7 +4844,7 @@
       '<p class="rule-lead">' + r.lead + '</p>' +
       '<p class="rule-body">' + r.body + '</p>' +
       '<ul class="rule-points">' + r.points.map(function (p) { return '<li>' + p + '</li>'; }).join('') + '</ul>' +
-      '</div><div class="rule-chart">' + (r.imgs ? r.imgs.map(function (u) { return '<img class="rule-photo" src="' + u + '" alt="' + (r.t || '') + '" loading="eager" decoding="async">'; }).join('') : r.img ? '<img class="rule-photo" src="' + r.img + '" alt="' + (r.t || '') + '" loading="eager" decoding="async">' : ruleSvg(r.chart)) + '</div></div></article>';
+      '</div>' + (r.chart ? '<div class="rule-chart">' + ruleSvg(r.chart) + '</div>' : r.imgs ? '<div class="rule-chart">' + r.imgs.map(function (u) { return '<img class="rule-photo" src="' + u + '" alt="' + (r.t || '') + '" loading="eager" decoding="async">'; }).join('') + '</div>' : r.img ? '<div class="rule-chart"><img class="rule-photo" src="' + r.img + '" alt="' + (r.t || '') + '" loading="eager" decoding="async"></div>' : '') + '</div></article>';
   }
 
   function rulesCardsHtml() {
